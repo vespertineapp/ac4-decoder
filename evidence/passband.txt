@@ -1,0 +1,16 @@
+Local 25 fps converter in isolation. Two input channels, cosine and sine at the same test frequency.
+For j=0..53247, input exp(i 2 pi f j / 51200), converted one 2048-sample frame at a time.
+Discard the first output frame. Compare 48000 complex outputs at global indices k=1920..49919
+to exp(i 2 pi f (16 k/15 - 128) / 51200), including the known 128-input-sample filter delay.
+Frequency Hz, 10 log10 mean output power, angle of complex cross product (rad), error power dB.
+Above the output band the meaningful measurement is rejection, not error relative to a pass-through.
+   1000.0 -0.000001439 0.000000000 -134.87646583
+  16000.0 0.000000076 0.000000000 -146.72488500
+  20000.0 -0.000002893 0.000000000 -129.39878192
+  21000.0 0.000009067 0.000000000 -119.58240536
+  21187.5 -0.000011591 0.000000001 -117.48181156
+  22125.0 -0.000011266 -0.000000005 -117.70335707
+  22312.5 -0.000293959 0.000000006 -89.41067930
+  23040.0 -6.020600706 0.000000006 -6.02059912
+  24000.0 -131.731402486 3.141592654 0.00000224
+  25000.0 -118.601746891 -3.141592582 0.00001003

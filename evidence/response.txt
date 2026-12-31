@@ -1,0 +1,34 @@
+Independent fractional alignment and fine-frequency comparison. No resampling of either input.
+Reference indices use pairs.tsv. Source digests use the first 12 hex digits.
+30 s, 48 kHz, same lane map, complete 8,192-point windows starting at 0 every 4,096 samples.
+Reference at time n, trial at n + 97 with physical window argument n - 0.5, at unity gain.
+Apply the corresponding periodic Hann. For bin k rotate trial DFT by exp(i pi k/8192).
+For SIMPLE use zero delay and no rotation. Count DC once and omit Nyquist.
+Pool each positive-frequency bin separately over all times and active channels.
+P, Q and D are sums of squared norms of reference, trial and complex difference.
+M = (sqrt(P)-sqrt(Q))^2 is the least possible D at those two norms.
+High sums start at 20 kHz. Low ends below 20 kHz. All error dB use total reference power.
+Columns 3 to 7 are full D dB, low D dB, percentage of D in high, percentage of high D from M,
+and dB for low D plus high (D - M). This is an accounting identity only. No signal correction.
+Then six trial/reference power ratios (dB) at 18750, 20250, 21000, 21750, 22125 and 22500 Hz.
+Hyphen means reference bin power was at most 1e-11 times total reference power.
+
+Negative control with the phase rotation omitted. An aligned pair must give zero within 1e-10.
+Half-sample test at 21 kHz, amplitude 1.000000, measured 1.000000000000, difference 1.26878656833
+With phase correction, one unit amplitude and one intentional 1% difference.
+Half-sample test at 21 kHz, amplitude 1.000000, measured 1.000000000000, difference 6.96951832088e-15
+Half-sample test at 21 kHz, amplitude 1.010000, measured 1.010000000000, difference 0.01
+
+5 f21715298386  -77.11866 -112.79919 99.972964 99.997078 -112.35360 -0.001484 +0.004180 +0.128651 +0.870303 +1.723632 +3.011961
+7 9089ad9ced13  -76.43358 -112.60302 99.975842 99.995283 -111.82854 -0.001494 +0.004185 +0.128781 +0.869804 +1.725732 +3.011388
+10 c20d24fb4819  -81.62022 -114.26788 99.945646 99.996684 -114.01087 -0.001466 +0.004189 +0.128974 +0.871512 +1.725052 -
+14 9ff4c9877ada  -81.76752 -115.04704 99.953005 99.991811 -114.34971 -0.001493 +0.004168 +0.128818 +0.870720 +1.724589 +3.009881
+16 323320659e93  -77.72251 -114.43149 99.978665 99.991755 -113.01278 -0.001481 +0.004160 +0.129130 +0.870255 +1.724276 +3.011952
+21 3134898bc915  -50.38334 -100.45749 99.999017 99.989871 -89.92529 -0.001490 +0.004155 +0.128701 +0.869281 +1.726942 +3.011883
+22 f13afe8c742d  -57.03032 -99.31420 99.994090 99.994275 -96.37247 -0.001481 +0.004188 +0.128923 +0.873528 +1.727620 +3.013310
+27 2f38baef0eff  -92.49753 -107.41940 96.780323 99.972156 -107.38321 -0.001820 +0.003945 +0.128881 +0.870444 +1.723769 -
+9 27178ad1aafb  -112.71144 -112.95096 5.365863 98.738287 -112.94786 -0.001483 - - - - -
+13 c0974b691796  -116.35917 -116.81505 9.964883 98.467223 -116.80769 - - - - - -
+17 e34a5e0c6643  -118.61569 -118.96439 7.715244 96.277438 -118.95089 -0.001480 - - - - -
+20 634c413f6f3f  -105.25896 -105.30715 1.103403 98.773719 -105.30655 - - - - - -
+12 234a21fc965d  -140.71462 -141.09634 8.414399 0.077279 -140.71490 -0.000001 +0.000001 -0.000001 +0.000002 -0.000000 +0.000003

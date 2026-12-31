@@ -1,0 +1,18 @@
+I 5.7.4.2 and 5.7.6.3.1.4. Direct experiment in tools/check_slot.cpp.
+Input basis pairs are k and k+d, k=2..9, equally weighted.
+Use real and imaginary impulses separately, sum the energies of their first differences,
+then compare RMS at offsets 0 mod 64 with RMS at the other 63 offsets.
+Coherent = identical copies, independent = sum powers without covariance, opposite = invert the copy.
+Control, displayed formula using 2n-257 tested against the algorithm implementation.
+shift 8 coherent 1.32831067 independent 0.99999999 opposite 0.50341311
+shift 16 coherent 1.24491446 independent 1.00000008 opposite 0.67784613
+shift 24 coherent 1.19678477 independent 1.00000011 opposite 0.75727718
+shift 32 coherent 1.16820408 independent 1.00000012 opposite 0.79963075
+maximum complex rotation error 0.019022
+
+Pseudocode 66 using 2n-255. The rotation check verifies the implementation, not which text is normative.
+shift 8 coherent 1.32831067 independent 0.99999999 opposite 0.50341311
+shift 16 coherent 1.24491446 independent 1.00000008 opposite 0.67784613
+shift 24 coherent 1.19678477 independent 1.00000011 opposite 0.75727718
+shift 32 coherent 1.16820408 independent 1.00000012 opposite 0.79963075
+maximum complex rotation error 4.9219e-16
