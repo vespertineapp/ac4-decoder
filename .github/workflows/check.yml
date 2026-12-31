@@ -1,0 +1,47 @@
+name: Checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/install"
+      - run: cmake --build build -j 4
+      - run: ctest --test-dir build --output-on-failure
+      - name: Exercise the installed C interface
+        run: |
+          cmake --install build
+          export PKG_CONFIG_PATH="$PWD/install/lib/pkgconfig:$PWD/install/lib64/pkgconfig"
+          cc -std=c11 -Wall -Werror tests/consumer.c $(pkg-config --cflags --libs --static ac4) -o consumer
+          ./consumer
+          install/bin/ac4 --version
+      - if: runner.os == 'macOS'
+        run: swift test -j 4
+      - name: Sanitizers and bounded fuzz run
+        if: runner.os == 'Linux'
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          cmake -S . -B build-san -DAC4_SANITIZE=ON -DAC4_FUZZ=ON -DCMAKE_CXX_FLAGS=-O1
+          cmake --build build-san -j 4
+          ctest --test-dir build-san --output-on-failure
+          build-san/fuzz-containers -runs=2000 -max_len=4096 -rss_limit_mb=1024
