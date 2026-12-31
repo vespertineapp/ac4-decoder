@@ -125,9 +125,9 @@ static Metadata prefix(Bits& b,int mode,unsigned version,MixInfo prior,bool asso
         if (b.flag()) md.dialogueLimit=3*(1+b.get(2));
         if (b.flag()) {
             auto position=[&](unsigned fallback) {
-                if (!defaultInvalidPan) return pan(b);
                 auto angle=b.get(8);
                 if (angle<240) return angle;
+                require(defaultInvalidPan,Error::dialogueAngle);
                 ++md.defaultedPans;
                 return fallback;
             };

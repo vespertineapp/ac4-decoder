@@ -1,4 +1,5 @@
 #include "player.hpp"
+#include "status.hpp"
 #include "timeline.hpp"
 #include "mix.hpp"
 #include "pcm.hpp"
@@ -11,18 +12,6 @@
 namespace {
 using namespace ac4;
 constexpr unsigned cacheFrames=65536;
-VAC4Status status(Error error) {
-    switch (error) {
-        case Error::truncated: return VAC4_TRUNCATED;
-        case Error::malformed: return VAC4_MALFORMED;
-        case Error::limit: return VAC4_LIMIT;
-        case Error::unsupported: return VAC4_UNSUPPORTED;
-        case Error::crc: return VAC4_CRC;
-        case Error::badSync: return VAC4_SYNC;
-        case Error::container: return VAC4_CONTAINER;
-    }
-    return VAC4_INTERNAL;
-}
 VAC4Speaker speaker(Anchor a) {
     using enum Anchor;
     switch (a) {
@@ -74,6 +63,7 @@ Timeline::Decoder selection(const char* directory,const VAC4Options& opt) {
         return objects;
     }
     Music music(books,qmf,aspx,acpl);
+    if (opt.flags&VAC4_DEFAULT_PAN) music.recoverDialoguePan();
     if (!(opt.flags&VAC4_DSI_STEREO)) music.selectIndex(opt.presentation_index);
     return music;
 }
@@ -114,7 +104,8 @@ VAC4Status openSource(const VAC4Reader* reader,const uint8_t* input,size_t bytes
                    bool(reader->dac4_bytes)!=bool(reader->dac4))) return VAC4_INVALID;
     if (reader && (reader->sample_count>1400000 || reader->dac4_bytes>65536)) return VAC4_LIMIT;
     const auto opt=options?*options:VAC4Options{};
-    if ((opt.flags&~(VAC4_REPAIR_SYNC|VAC4_DSI_STEREO|VAC4_LINEAR_POWER)) ||
+    if ((opt.flags&~(VAC4_REPAIR_SYNC|VAC4_DSI_STEREO|VAC4_LINEAR_POWER|VAC4_DEFAULT_PAN)) ||
+        ((opt.flags&VAC4_DEFAULT_PAN) && opt.render_channels) ||
         ((opt.flags&VAC4_LINEAR_POWER) && !opt.render_channels) ||
         (opt.render_channels && renderOrder(opt.render_channels).empty()) ||
         ((opt.flags&VAC4_DSI_STEREO) && (opt.presentation_index || opt.render_channels))) return VAC4_INVALID;

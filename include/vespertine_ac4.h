@@ -14,8 +14,12 @@ typedef enum {
     VAC4_OK = 0, VAC4_END, VAC4_INVALID, VAC4_RANGE, VAC4_LIMIT,
     VAC4_TABLES, VAC4_TRUNCATED, VAC4_MALFORMED, VAC4_UNSUPPORTED,
     VAC4_CRC, VAC4_SYNC, VAC4_CONTAINER, VAC4_MEMORY, VAC4_INTERNAL,
-    VAC4_IO, VAC4_NOT_READY
+    VAC4_IO, VAC4_NOT_READY, VAC4_SYNC_CONFLICT, VAC4_STEREO_DESCRIPTION,
+    VAC4_DIALOGUE_ANGLE
 } VAC4Status;
+
+/* Static UTF-8 diagnostic, including relevant command-line options. */
+const char *vac4_status_message(VAC4Status status);
 
 typedef enum {
     VAC4_UNKNOWN = 0, VAC4_LEFT, VAC4_RIGHT, VAC4_CENTER, VAC4_LFE,
@@ -27,7 +31,8 @@ typedef enum {
     VAC4_BOTTOM_FRONT_RIGHT, VAC4_BOTTOM_FRONT_CENTER, VAC4_BACK_CENTER
 } VAC4Speaker;
 
-enum { VAC4_REPAIR_SYNC = 1, VAC4_DSI_STEREO = 2, VAC4_LINEAR_POWER = 4 };
+enum { VAC4_REPAIR_SYNC = 1, VAC4_DSI_STEREO = 2, VAC4_LINEAR_POWER = 4,
+       VAC4_DEFAULT_PAN = 8 };
 typedef struct {
     uint32_t presentation_index; /* zero-based TOC index, zero for DSI stereo */
     uint32_t render_channels;    /* 0 for channels, 6/12/16 for object presentations */

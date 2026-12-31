@@ -6,7 +6,8 @@
 
 namespace ac4 {
 using Bytes = std::span<const uint8_t>;
-enum class Error { truncated, malformed, limit, unsupported, crc, badSync, container };
+enum class Error { truncated, malformed, limit, unsupported, crc, badSync, container,
+                   syncConflict, stereoDescription, dialogueAngle };
 struct Sync {
     unsigned header, length, total;
     bool protectedByCRC;

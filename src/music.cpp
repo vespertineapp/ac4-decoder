@@ -149,6 +149,14 @@ void Music::selectDsiStereo(const Dsi& dsi) {
     stereoDescription=StereoDescription{dsi.baseHz,dsi.rate,d.preVirtualized};
 }
 unsigned Music::resolve(const Frame& f) const {
+    // A version 2 presentation can carry a compatible stereo signal.
+    // The version 1 description in dac4 must identify it explicitly.
+    if (!stereoDescription && f.version==2 && f.presentations.size()==1 &&
+        f.presentations.front().version==2 && f.groups.size()==1 &&
+        f.groups.front().audio.size()==1 && f.groups.front().audio.front().kind==Kind::channel &&
+        (!requestedIndex || !*requestedIndex) &&
+        (!requestedId || requestedId==f.presentations.front().id))
+        throw Error::stereoDescription;
     if (requestedIndex) {
         require(*requestedIndex<f.presentations.size(),Error::unsupported);
         return *requestedIndex;

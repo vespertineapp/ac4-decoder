@@ -406,7 +406,8 @@ void checkSamples(Bytes file,Movie& m,SyncPolicy policy) {
         require(f.version == m.info.bitstreamVersion && f.baseHz == m.info.baseHz &&
                 f.rate == r,Error::container);
         if (f.independent!=sample.independent) {
-            require(policy==SyncPolicy::fromToc && (prev || f.independent),Error::container);
+            require(prev || f.independent,Error::container);
+            require(policy==SyncPolicy::fromToc,Error::syncConflict);
             sample.independent=f.independent;
             ++m.repaired;
         }

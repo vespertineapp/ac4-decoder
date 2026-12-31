@@ -13,7 +13,7 @@ Data unit(unsigned seq,bool key=true) {
 TEST(repair_false_sync_flags) {
     auto bytes=fixture();
     set(bytes,"stss",16,2);
-    rejects([&]{movie(bytes);});
+    rejects([&]{movie(bytes);},Error::syncConflict);
     auto m=movie(bytes,SyncPolicy::fromToc);
     CHECK(m.repaired==2 && m.samples[0].independent && !m.samples[1].independent && m.samples[2].independent);
     set(bytes,"stts",16,1);

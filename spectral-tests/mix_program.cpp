@@ -122,7 +122,7 @@ TEST(reserved_dialogue_positions) {
     for (unsigned n=0;n<256;++n) {
         Writer w;
         w.put(4,5);w.put(8,n);w.put(8,30);w.put(13,0);
-        if (n>=240) rejects([&]{audioMetadata(w.data,1,1);});
+        if (n>=240) rejects([&]{audioMetadata(w.data,1,1);},Error::dialogueAngle);
         else CHECK(audioMetadata(w.data,1,1).dialoguePan[0]==n);
         auto parse=[](Bytes data){return audioMetadata(data,1,1,{},false,true,true);};
         auto result=parse(w.data);

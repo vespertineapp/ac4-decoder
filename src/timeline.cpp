@@ -292,12 +292,12 @@ struct Timeline::State {
         if (reader) {
             if (w.dsiStereo) {
                 auto* music=std::get_if<Music>(&initial);
-                require(music && reader->dac4 && reader->dac4_bytes,Error::unsupported);
+                require(music && reader->dac4 && reader->dac4_bytes,Error::stereoDescription);
                 music->selectDsiStereo(dac4(Bytes(reader->dac4,reader->dac4_bytes)));
             }
             scanReader(append);
         } else if (w.forceRaw || rawPrefix(bytes)) {
-            require(!w.dsiStereo,Error::unsupported);
+            require(!w.dsiStereo,Error::stereoDescription);
             auto scan=scanRaw(bytes,recover);
             if (!related.empty()) {
                 require(related.size()==scan.frames.size());
