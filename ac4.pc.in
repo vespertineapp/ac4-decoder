@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/../..
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: ac4
+Description: AC-4 audio decoder and speaker renderer
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -lac4
+Libs.private: @cxx_runtime@ -lm
+Cflags: -I${includedir}
