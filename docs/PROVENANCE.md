@@ -159,9 +159,9 @@ spectral-tests/aspx.py writes packets with a known constant signal level across 
 
 ## A-SPX high-frequency construction
 
-src/extend.cpp implements I 5.7.6.3.1.4–5 and 5.7.6.4–5. Checked the rendered pp.219–220, 224 and 231. Form even-distance patches with a bounded retry if the initial patch goal does not advance the target. Limit subband groups while preserving patch edges. Keep the upper signal border if eliminating a narrow final patch leaves unpatched bands. Use a centered discrete polynomial basis for the cubic fit. This gives the same least-squares slope without a general matrix inverse. Apply the reciprocal gain of pseudocode 89 despite the name pre-flattening. Read table 195 from the pinned PDF, using the printed previous-mode rows and current-mode columns.
+src/extend.cpp implements I 5.7.6.3.1.4–5 and 5.7.6.4–5. Checked the rendered pp.219–220, 224 and 231. Form even-distance patches with a bounded retry if the initial patch goal does not advance the target. Limit subband groups while preserving patch edges. Keep the upper signal border if eliminating a narrow final patch leaves unpatched bands. Use a centered discrete polynomial basis for the cubic fit. This gives the same least-squares slope without a general matrix inverse. The reciprocal in 89 is a control. Apply the gain derived in 85 directly, as shown under [high band decisions](#high-band-decisions-and-remaining-ambiguities). Read table 195 from the pinned PDF, using the printed previous-mode rows and current-mode columns.
 
-Two literal readings are superseded here. See [complex prediction](#complex-prediction) for the second term of alpha0 in 87 and [mean power](#a-spx-envelope-power-revised-reading) for the QMF denominator in 90. The limiter flag governs pseudocodes 96–101. The adjustment energy in pseudocode 99 excludes noise at the specified sine and pointer positions. The assembly loops in 107 and 108 still add both generated components. Use the last index as the starting state for noise and tone advances and count actual QMF samples since the left border. This converts both operands to the same time unit. Keep generated overhang for a variable start. Time-interleaving replaces regenerated bands. A tone suppresses frequency addition within its high-resolution group. The later checks below cover partially occupied groups in 5.7.6.5.2 and time masks crossing a variable right edge.
+Two literal readings are superseded here. See [complex prediction](#complex-prediction) for the second term of alpha0 in 87 and [mean power](#a-spx-envelope-power-revised-reading) for the QMF denominator in 90. The limiter flag governs pseudocodes 96–101. The adjustment energy in pseudocode 99 excludes noise at the specified sine and pointer positions. The literal assembly in 107 and 108 adds both components. The implemented gate follows the energy budget in 99. Use the last index as the starting state for noise and tone advances and count actual QMF samples since the left border. This converts both operands to the same time unit. Keep generated overhang for a variable start. Time-interleaving replaces regenerated bands. A tone suppresses frequency addition within its high-resolution group. The later checks below cover partially occupied groups in 5.7.6.5.2 and time masks crossing a variable right edge.
 
 spectral-tests/extend.cpp constructs one known patch from subbands 10–19 to 22–31. It checks its gain, the complex noise sequence and tone phase across two frames, waveform addition and replacement, a silent limiter input and malformed grids. The direct sum uses the locally generated noise data and an independent expression for the sample index. These examples do not measure conformance of the polynomial fit or prediction for real material.
 
@@ -1192,7 +1192,7 @@ Checked Part I rendered pp.108, 115, 142, 187–189, 195, 198–199,
 The internal C++ elements and prepared data keep their existing units.
 The detector uses the common conversion in its mean. The file writer
 and the CLI peak and RMS calculations use it once at the boundary.
-Bitstream extraction is byte-preserving. The original transform tests
+Bitstream extraction is byte-preserving. The transform tests
 express errors in the original coefficient units by multiplying exported
 samples by 32768. Their bounds are unchanged. The detector test starts
 with one real coefficient at each of two known levels. For a normalized
@@ -1427,8 +1427,7 @@ The direct test minimizes the measured sum of squares by one-dimensional
 parabola fits on four real axes. It uses neither the covariance routine
 nor a PCM capture for its target. The printed sign failed this test
 before the change. Define VAC4_TEST_PRINTED_ALPHA0 for both translation
-units to reproduce the printed reading as a control. The older fixture
-alone only tested transcription.
+units to reproduce the printed reading as a control. A transcription test alone would miss this discrepancy.
 
 ### A-SPX controls chosen before comparison
 
