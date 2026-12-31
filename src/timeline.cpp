@@ -34,7 +34,7 @@ struct Timeline::State {
     Bytes file,partner;
     std::vector<AccessUnit> related;
     std::deque<Entry> index,parts;
-    unsigned fraction=1;
+    unsigned fraction=1,slotsPerUnit{};
     // The first transmission owns the complete presentation metadata.
     unsigned grouping(const Frame& f) const {
         if (const auto* music=std::get_if<Music>(&initial))
@@ -239,7 +239,7 @@ struct Timeline::State {
     Decoder initial;
     unsigned hz{},width{},warm{};
     std::optional<unsigned> mode;
-    bool modeChanged{};
+    bool modeChanged{},approximate{};
     uint64_t first{},duration{};
     bool recover;
     struct Segment {
@@ -328,6 +328,7 @@ struct Timeline::State {
         require(!index.empty() && (index.front().sync || recover),Error::unsupported);
         const auto head=firstToc(index.front());
         groupFrames(head);
+        slotsPerUnit=head.internalSamples*fraction/64;
         require(related.empty() || fraction==1,Error::unsupported);
         auto base=hz;
         if (auto* music=std::get_if<Music>(&initial)) {
@@ -439,7 +440,7 @@ struct Timeline::State {
         c.concealed=c.waiting;
         ++c.next;
         // Save only a bounded, exact snapshot, including overlap and IIR memories.
-        if (reader ? (c.next<index.size() && index[c.next].sync) : c.next%16==0) {
+        if (!approximate && (reader ? (c.next<index.size() && index[c.next].sync) : c.next%16==0)) {
             checkpoint.reset();
             checkpoint=std::make_unique<Cursor>(c);
         }
@@ -452,8 +453,10 @@ struct Timeline::State {
             if (candidate && candidate->next<=target+1 && candidate->next>best->next)
                 best=candidate.get();
         };
-        consider(checkpoint);
-        for (const auto& anchor:anchors) consider(anchor);
+        if (!approximate) {
+            consider(checkpoint);
+            for (const auto& anchor:anchors) consider(anchor);
+        }
         if (best!=work.get()) work=std::make_unique<Cursor>(*best);
         // Ordinary independent packets retain filter histories. Only
         // a source splice can be entered with a fresh synthesis state.
@@ -483,7 +486,54 @@ unsigned Timeline::preroll() const {return state->warm;}
 std::optional<unsigned> Timeline::channelMode() const {
     return state->modeChanged?std::nullopt:state->mode;
 }
+unsigned Timeline::startApproximate(uint64_t start,unsigned preroll) {
+    auto& s=*state;
+    require(start<s.duration,Error::limit);
+    require(!s.recover,Error::unsupported);
+    // Translate the edited sample clock before choosing an access unit.
+    auto pos=start+s.first;
+    if (!s.segments.empty()) {
+        auto it=std::upper_bound(s.segments.begin(),s.segments.end(),pos,
+            [](uint64_t t,const State::Segment& e){return t<e.at;});
+        require(it!=s.segments.begin());
+        --it;
+        while (it!=s.segments.end() && it->empty) {pos=it->at+it->length;++it;}
+        if (it==s.segments.end()) {
+            s.work=std::make_unique<Cursor>(s.initial);
+            s.approximate=true;
+            return 0;
+        }
+        pos=it->source+(pos-it->at);
+    }
+    auto it=std::upper_bound(s.index.begin(),s.index.end(),pos,
+        [](uint64_t t,const Entry& e){return t<e.start;});
+    require(it!=s.index.begin());
+    const auto target=unsigned(it-s.index.begin()-1);
+    auto begin=target;
+    // Ordinary independent units still have synthesis history. A splice
+    // resets it, so never spend the settling budget on the previous source.
+    while (begin && !s.index[begin].splice &&
+           (target-begin<preroll || !s.index[begin].sync)) --begin;
+    require(s.index[begin].sync,Error::unsupported);
+    auto cursor=std::make_unique<Cursor>(s.initial);
+    cursor->next=begin;
+    auto origin=begin;
+    while (origin && !s.index[origin].splice) --origin;
+    const unsigned slots=(begin-origin)*s.slotsPerUnit;
+    if (auto* music=std::get_if<Music>(&cursor->decoder)) music->decoder.estimateOrigin(slots);
+    else std::get<ObjectProgram>(cursor->decoder).estimateOrigin(slots);
+    s.work=std::move(cursor);
+    s.approximate=true;
+    return target-begin;
+}
+void Timeline::endApproximate() noexcept {
+    if (state->approximate) {
+        state->work.reset();
+        state->approximate=false;
+    }
+}
 unsigned Timeline::buildSeekIndex(unsigned points) {
+    endApproximate();
     require(points<=8,Error::limit);
     auto& s=*state;
     const unsigned count=unsigned(s.index.size());

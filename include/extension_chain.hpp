@@ -24,8 +24,9 @@ class ExtensionChain : public SpectralExtensionReader {
     std::vector<AspxSynthesis> synthesis;
     std::deque<Control> queue;
     std::vector<TrackPair> pairs;
-    unsigned codec{};
+    unsigned codec{},skippedSlots{};
 public:
+    void estimateOrigin(unsigned slots) {skippedSlots=slots;}
     explicit ExtensionChain(Bytes data) : tables(data) {}
     ExtensionChain(Bytes data,Bytes cpl) : tables(data),acpl(std::in_place,cpl) {}
     size_t readExtension(Bytes,const Spectra&,unsigned,bool) override;

@@ -31,7 +31,8 @@ ObjectAudio DirectDecoder::decodeParsed(Bytes raw,Frame f,unsigned group,std::sp
         selected=group;
         layout=tracks;
         elements.reserve(g.audio.size());
-        for (size_t j=0;j<g.audio.size();++j) elements.emplace_back(books,window,extension,coupling);
+        for (size_t j=0;j<g.audio.size();++j)
+            elements.emplace_back(books,window,extension,coupling).estimateOrigin(skippedSlots);
     } else require(group==selected && !f.sourceChange && f.rate==previous->rate &&
                    f.baseHz==previous->baseHz && tracks==layout && elements.size()==g.audio.size(),
                    Error::unsupported);

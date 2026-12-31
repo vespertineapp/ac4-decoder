@@ -15,7 +15,7 @@ class DirectDecoder {
     std::vector<ObjectTrack> layout;
     std::vector<ElementDecoder> elements;
     std::optional<Frame> previous;
-    unsigned selected{};
+    unsigned selected{},skippedSlots{};
     std::optional<OamdTables> tables;
     OamdReader reader;
     std::vector<OamdReader> individual;

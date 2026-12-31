@@ -160,6 +160,7 @@ VAC4Status vac4_prepare(VAC4Decoder* decoder,uint32_t frames) {
     try {
         // Bound temporary output independently of the requested cache
         // size. An incomplete refill must never expose a partial window.
+        if (!d.approximate) d.timeline->endApproximate();
         d.ready=0;
         for (unsigned at=0;at<frames;) {
             const unsigned take=std::min(4096u,frames-at);
@@ -183,6 +184,30 @@ VAC4Status vac4_prepare(VAC4Decoder* decoder,uint32_t frames) {
         d.start=d.position;
         d.ready=frames;
         return VAC4_OK;
+    } catch (VAC4Status e) {return e;}
+    catch (Error e) {return status(e);}
+    catch (const std::bad_alloc&) {return VAC4_MEMORY;}
+    catch (...) {return VAC4_INTERNAL;}
+}
+
+VAC4Status vac4_seek_fast(VAC4Decoder* d,uint64_t position,uint32_t preroll,VAC4SeekResult* out) {
+    if (!out) return VAC4_INVALID;
+    *out={};
+    if (!d) return VAC4_INVALID;
+    if (position>d->info.frames) return VAC4_RANGE;
+    if (position==d->info.frames) {
+        vac4_seek(d,position);
+        return VAC4_END;
+    }
+    try {
+        const auto settled=d->timeline->startApproximate(position,preroll);
+        d->position=position;
+        d->ready=0;
+        d->approximate=true;
+        const auto rc=vac4_prepare(d,4096);
+        if (rc==VAC4_OK) *out={1,settled};
+        else vac4_seek(d,position);
+        return rc;
     } catch (VAC4Status e) {return e;}
     catch (Error e) {return status(e);}
     catch (const std::bad_alloc&) {return VAC4_MEMORY;}

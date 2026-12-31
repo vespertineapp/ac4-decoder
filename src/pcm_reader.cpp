@@ -35,6 +35,11 @@ VAC4Status vac4_read_ready(VAC4Decoder* decoder,float* output,size_t capacity,si
 VAC4Status vac4_seek(VAC4Decoder* decoder,uint64_t position) {
     if (!decoder) return VAC4_INVALID;
     if (position>decoder->info.frames) return VAC4_RANGE;
+    // No deallocation on this path. The worker retires the traversal.
+    if (decoder->approximate) {
+        decoder->ready=0;
+        decoder->approximate=false;
+    }
     decoder->position=position;
     return VAC4_OK;
 }

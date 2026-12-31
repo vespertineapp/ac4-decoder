@@ -18,6 +18,10 @@ size_t ExtensionChain::readExtension(Bytes audio,const Spectra& spectra,unsigned
     } else pairs=aspxGroups(cfg.mode,codec);
     states.resize(pairs.size());
     synthesis.resize(spectra.channels);
+    if (skippedSlots) {
+        for (auto& channel:synthesis) channel.estimateOrigin(skippedSlots);
+        skippedSlots=0;
+    }
     size_t at=spectra.consumed;
     Control control{cfg,spectra.compand,{},{},false,{}};
     for (unsigned i=0;i<pairs.size();++i) {

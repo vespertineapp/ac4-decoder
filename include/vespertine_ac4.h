@@ -93,6 +93,20 @@ VAC4Status vac4_decode_block(VAC4Decoder *decoder, float *output,
 VAC4Status vac4_seek(VAC4Decoder *decoder, uint64_t position);
 VAC4Status vac4_reset(VAC4Decoder *decoder);
 
+enum { VAC4_DEFAULT_PREROLL = 8 };
+typedef struct {
+    uint32_t approximate;     /* always 1 on success, including near sample zero */
+    uint32_t settling_frames; /* actual preceding coded units, excluding target */
+} VAC4SeekResult;
+
+/* Worker only. Approximate from an independent unit. Prepares up to
+   4096 sample frames, without advancing the new position. A sparse
+   sync grid can increase the requested pre-roll. Zero requests the
+   nearest preceding sync. Exact seek/reset exits approximate playback.
+   END at the end position. An invalid position preserves the cursor. */
+VAC4Status vac4_seek_fast(VAC4Decoder *decoder, uint64_t position,
+                          uint32_t preroll, VAC4SeekResult *result);
+
 #ifdef __cplusplus
 }
 #endif

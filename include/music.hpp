@@ -29,6 +29,9 @@ public:
                                unsigned hz,bool independent,unsigned scale=1,Bytes extension={},bool additionalBase=false,
                                Playback* playback=nullptr,ObjectBass bass=ObjectBass::none,
                                std::span<const QmfFrame> isolated={},std::vector<QmfFrame>* capture=nullptr);
+    void estimateOrigin(unsigned slots) {
+        if (extensionChain) extensionChain->estimateOrigin(slots);
+    }
     void selectCore() {
         if (!channels.empty() || reduced) throw Error::malformed;
         reduced=true;

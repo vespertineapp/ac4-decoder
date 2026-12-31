@@ -205,6 +205,15 @@ void AspxSynthesis::render(const AspxTables& plan,const ExtensionConfig& cfg,con
     auto parts=patches(g,cfg.scale,hz);
     const auto limits=limiter(g.low,parts);
     if (priorMaster!=g.master) noise=0;
+    // A cold entry otherwise restarts the noise sequence at the cut.
+    // With a stable grid, consecutive envelope borders telescope. Each
+    // elapsed slot advances one sinusoid step and (end-cross) noise draws.
+    // A prior grid change is unknowable without replaying the payloads.
+    if (skippedSlots && priorMaster.empty()) {
+        const unsigned elapsed=(skippedSlots+a)%512;
+        noise=elapsed*(end-cross)%512;
+        phase=(1+elapsed)%4;
+    }
     priorMaster=g.master;
     for (unsigned i=0;i+1<g.noise.size();++i) {
         const double target=plan.chirp[modes[i]][ch.tna[i]];

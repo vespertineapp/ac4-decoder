@@ -22,6 +22,10 @@ class ObjectProgram {
     friend class Timeline;
     std::vector<float> decodeParsed(Bytes,Frame);
     DirectDecoder direct;
+    void estimateOrigin(unsigned slots) {
+        direct.skippedSlots=slots;
+        for (auto& item:coded) item.extension.estimateOrigin(slots);
+    }
     std::vector<CodedObjectDecoder> coded;
     std::vector<uint8_t> matrices;
     std::vector<Scene> scenes;
@@ -149,6 +153,10 @@ public:
     unsigned buildSeekIndex(unsigned points);
     unsigned channelCount() const;
     PreparedPcm prepare(uint64_t start,unsigned count);
+    // Start a separate, approximate traversal. No snapshots from this
+    // traversal are eligible for exact seeks.
+    unsigned startApproximate(uint64_t start,unsigned preroll);
+    void endApproximate() noexcept;
     // Worker only. Supply a fresh selection. Returns the first block of
     // the new selection at start, discarding old seek states on success.
     // The caller is responsible for adapting to a new channel count.

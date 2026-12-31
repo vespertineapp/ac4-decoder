@@ -279,3 +279,36 @@ TEST(player_failed_refill_never_exposes_a_partial_window) {
     CHECK(vac4_decode_block(compare.get(),expected.data(),expected.size(),&n)==VAC4_OK);
     CHECK(n==expected.size() && block==expected);
 }
+
+TEST(approximate_seek_then_exact_replay) {
+    for (auto path:{".build/seek-13",".build/seek-3",".build/seek-2"}) {
+        auto exact=openFixture(path), player=openFixture(path);
+        VAC4Info info{};
+        CHECK(vac4_describe(player.get(),&info)==VAC4_OK);
+        std::vector<float> reference(info.frames);
+        size_t got{};
+        CHECK(vac4_decode_block(exact.get(),reference.data(),reference.size(),&got)==VAC4_OK);
+        const auto pos=info.frames-6000;
+        VAC4SeekResult result{};
+        CHECK(vac4_seek_fast(player.get(),pos,3,&result)==VAC4_OK);
+        CHECK(result.approximate && result.settling_frames==3);
+        std::vector<float> cut(4096);
+        CHECK(vac4_read_ready(player.get(),cut.data(),cut.size(),&got)==VAC4_OK && got==cut.size());
+        CHECK(vac4_seek_fast(player.get(),pos,0,&result)==VAC4_OK);
+        CHECK(result.approximate && !result.settling_frames);
+        CHECK(vac4_seek_fast(player.get(),info.frames+1,7,&result)==VAC4_RANGE);
+        CHECK(vac4_read_ready(player.get(),cut.data(),cut.size(),&got)==VAC4_OK);
+        CHECK(!std::equal(cut.begin(),cut.end(),reference.begin()+pos));
+        CHECK(vac4_seek(player.get(),pos)==VAC4_OK);
+        CHECK(vac4_read_ready(player.get(),cut.data(),cut.size(),&got)==VAC4_NOT_READY);
+        CHECK(vac4_decode_block(player.get(),cut.data(),cut.size(),&got)==VAC4_OK);
+        CHECK(std::equal(cut.begin(),cut.end(),reference.begin()+pos));
+        CHECK(vac4_seek_fast(player.get(),1,VAC4_DEFAULT_PREROLL,&result)==VAC4_OK);
+        CHECK(result.approximate && !result.settling_frames);
+        CHECK(vac4_seek_fast(player.get(),info.frames,2,&result)==VAC4_END);
+        CHECK(vac4_seek_fast(player.get(),0,3,nullptr)==VAC4_INVALID);
+        CHECK(vac4_reset(player.get())==VAC4_OK);
+        CHECK(vac4_decode_block(player.get(),cut.data(),cut.size(),&got)==VAC4_OK);
+        CHECK(std::equal(cut.begin(),cut.end(),reference.begin()));
+    }
+}

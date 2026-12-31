@@ -224,3 +224,19 @@ TEST(switch_at_sample) {
         CHECK(std::equal(block.data().begin(),block.data().end(),linear.data().begin()+17045*n));
     }
 }
+
+TEST(approximate_entry_respects_splices_and_exact_snapshots) {
+    auto src=read(".build/splice");
+    auto books=read(".build/books");
+    Timeline file(src,Music(books));
+    auto expected=file.prepare(0,9*2048);
+    file.buildSeekIndex(3);
+    auto pos=6*2048+10;
+    CHECK(file.startApproximate(pos,UINT32_MAX)==3);
+    CHECK(file.prepare(pos,1).width()==1);
+    CHECK(file.startApproximate(pos,0)==0);
+    file.prepare(pos,123);
+    file.endApproximate();
+    auto exact=file.prepare(pos,123);
+    CHECK(std::equal(exact.data().begin(),exact.data().end(),expected.data().begin()+pos));
+}

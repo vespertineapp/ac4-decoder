@@ -12,10 +12,11 @@ class AspxSynthesis {
     std::array<unsigned,5> modes{};
     std::array<bool,64> harmonic{};
     unsigned noise{},phase{1},slots{},delay{};
-    unsigned buffered{},priorCross{},priorEnd{};
+    unsigned buffered{},priorCross{},priorEnd{},skippedSlots{};
     std::vector<unsigned> priorMaster;
     bool carriedSine{};
 public:
+    void estimateOrigin(unsigned slots) {skippedSlots=slots;}
     std::span<QmfSlot> prepare(const QmfFrame&,unsigned count);
     void render(const AspxTables&,const ExtensionConfig&,const AspxGrid&,
                 const AspxChannel&,unsigned hz,QmfFrame& output);

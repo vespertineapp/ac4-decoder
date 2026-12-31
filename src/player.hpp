@@ -11,5 +11,5 @@ struct VAC4Decoder {
     std::unique_ptr<float[]> pcm;
     uint64_t position{},start{};
     size_t ready{};
-    bool rendered{};
+    bool rendered{},approximate{};
 };
