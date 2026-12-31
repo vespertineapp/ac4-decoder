@@ -40,7 +40,9 @@ def load(offline, relative, digest):
     if offline is not None:
         stream = (offline / name).open('rb')
     else:
-        stream = urllib.request.urlopen(SITE+relative, timeout=20)
+        # The site refuses Python's default client name.
+        request = urllib.request.Request(SITE+relative, headers={'User-Agent': 'vespertine-ac4-tables'})
+        stream = urllib.request.urlopen(request, timeout=20)
     return checked(stream, name, digest, 3_000_000)
 
 
