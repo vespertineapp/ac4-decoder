@@ -30,13 +30,13 @@ struct MixInfo {
     std::array<double,9> layoutCorrections{};
     double coreFiveTwo{},coreFive{},coreLR{},coreMatrix{};
 };
+struct AdvancedDialogueConfig {
+    unsigned attackMs{},releaseMs{};
+    double ratio{};
+};
 struct AdvancedDialogue {
-    struct Config {
-        unsigned attackMs{},releaseMs{};
-        double ratio{};
-    };
     // No numeric defaults are specified in II 6.2.2.5.
-    std::optional<Config> config;
+    std::optional<AdvancedDialogueConfig> config;
     int offset{};
     unsigned gain{};
     double threshold{};
