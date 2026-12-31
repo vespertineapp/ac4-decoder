@@ -2,7 +2,8 @@
 
 An independent AC-4 decoder and speaker renderer. Find the right language
 in a broadcast, save a channel mix as float WAV, or follow a moving sound
-from the centre speaker to the ceiling.
+from the centre speaker to the ceiling. By the developer of
+[Vespertine](https://vespertineapp.com), the free Mac music player.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/path-dark.svg">
@@ -104,6 +105,9 @@ uses the same decoder.
 
 [Contribute](CONTRIBUTING.md) · [Report a security problem](SECURITY.md) ·
 [Changes](CHANGELOG.md) · [Citation](CITATION.cff)
+
+See also [Bedhold](https://github.com/vespertineapp/bedhold), which keeps
+object audio playing on the channel bed when its position data is damaged.
 
 ## Licence and rights
 

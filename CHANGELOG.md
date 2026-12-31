@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-31)
 
 - Decode AC-4 sync streams and local MP4 tracks. Inspect and extract AC-4 from a selected transport PID.
 - Select presentations, render direct objects and A-JOC to speakers, and write float WAV.
