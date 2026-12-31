@@ -1,0 +1,11 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+- Decode AC-4 sync streams and local MP4 tracks. Inspect and extract AC-4 from a selected transport PID.
+- Select presentations, render direct objects and A-JOC to speakers, and write float WAV.
+- Inspect languages, layouts, loudness, DRC and timing in text or JSON.
+- Read through a C interface or a Swift wrapper. Use exact replay or request approximate pre-roll.
+- Select linear power for moving objects. The default follows the published linear gain rule.
+- Distinguish container flag conflicts, missing stereo descriptions and reserved dialogue angles.
+- Generate the numerical data locally from pinned ETSI publications.
