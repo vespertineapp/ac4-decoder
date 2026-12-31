@@ -1,0 +1,61 @@
+# Limits and open questions
+
+A readable header establishes structure. Successful decoding, a numerical
+comparison, a listening test and formal conformance each establish
+different things. The [measurements](measurements.md) cover a finite
+set of programmes. Nobody has listened to the output yet. There is no
+conformance certificate.
+
+## Input and output bounds
+
+| Boundary | Behaviour |
+|---|---|
+| File input | Regular files up to 256 MiB for the CLI and memory open. Joined input shares the CLI budget. The callback reader indexes up to 1,400,000 units. |
+| Syntax | Up to 16,777,215 bytes per raw unit, 512 presentations or groups, 4,096 substreams and 16,384 routing entries. Nested structures have additional bounds. |
+| MP4 | One local clear AC-4 track, conventional or fragmented, up to one million track samples. No encrypted samples, external data references, composition offsets, compact sizes, speed changes or general track assembly. |
+| MPEG-TS | File-based 188-byte packet extraction by PID. Candidate detection examines payloads. No service selection from a programme map, clock recovery, decryption or live capture. |
+| Playback | A finite, stable, seekable input. One selected output format per handle. The worker can allocate and perform I/O. No deadline guarantee. |
+| WAV | Little-endian float32. Frame count is bounded by the RIFF size field. Wider speaker maps may need separate layout information. No RF64 or device output. |
+
+## What can change the result
+
+- **Presentation syntax.** Bitstream versions 0–2 and presentation
+  versions are distinct. Some version 2 presentations have a usable
+  companion stereo description. The explicit override is narrowly
+  checked. Unknown routing and ambiguous descriptions remain unsupported.
+- **Capture damage.** Edge trimming can omit incomplete PES fragments
+  and dependent frames. It cannot recover the missing history. Prefer a
+  complete independent start. A strict decode can fail after a good open.
+- **Timing.** Edits, splice resets and an ordinary independent frame
+  have different semantics. Fast seek can leave an audible difference.
+  Its error depends on earlier noise and envelope history. Use exact replay
+  for a final export. No extra synthesis tail is appended at EOF.
+- **Channel tools.** The C interface selects dry channel output or a
+  speaker render. It does not expose every internal playback option.
+  DRC mode signalling in the inspector does not imply an active profile.
+  The stereo command uses the signalled preference when supported.
+  Dialogue defaults for reserved angles are a recovery choice.
+- **Object tools.** Direct objects, beds and A-JOC have tested paths.
+  The 9.1.6 geometry is local. The moving comparison isolates one trajectory.
+  It cannot validate an arbitrary scene, all alternative targets, room
+  acoustics, individualized headphones or a perceptual match.
+- **Less common combinations.** Tests cover individual speech coding
+  operations and reject undefined arithmetic intervals. General speech
+  interoperability remains unverified. High sampling frequencies, frame
+  multipliers, fractional groups, mixed substreams, height layouts and
+  core paths have varying synthetic coverage. A valid combination can
+  still return `VAC4_UNSUPPORTED`. Combined high sampling frequency and
+  multiplied presentations are outside the supported path.
+
+## What remains uncertain
+
+The [interpretation record](PROVENANCE.md) gives the reasons for choices
+where the publications disagree, including complex prediction, A-SPX
+power averaging, noise history, companding scale, QMF phase and speaker
+ramp timing. Those choices need independent vectors. The comparison
+above 21 kHz is consistent with a conversion-stage difference. It cannot
+locate a filter inside another decoder.
+
+The recording checks concern the tested machine and build. Floating-point
+contraction, math libraries and processor architectures may change the last
+bits. Keep a local exact baseline when evaluating a port.

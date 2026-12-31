@@ -1,0 +1,131 @@
+# Integrating a player
+
+A decoder represents a finite source, one presentation and one speaker
+order. Start with [the C example](../examples/blocks.c). It reads a raw
+stream with offset callbacks, counts every sample frame, primes an
+approximate seek and returns to exact mode. The [API reference](api.md)
+lists contracts and errors.
+
+## Keep one owner
+
+Open, decode, seek, refill and close on a worker. Serialize calls on
+each handle, including queries. Use separate handles for independent
+playheads. To change a presentation, open another handle, check its
+clock and speakers, prepare at the corresponding time and swap queues
+between blocks. Retire the old handle on its worker.
+
+1. Allocate a small pool of interleaved blocks after `vac4_describe`.
+   A block of 512 sample frames in 5.1 takes 3,072 floats, or 12 KiB.
+2. Have the worker call `vac4_decode_block` and enqueue completed blocks
+   with the returned frame count. For two threads, use a bounded
+   single-producer, single-consumer queue owned by your application.
+3. Let the consumer transfer ready blocks. On underrun, supply silence
+   according to the player's clock policy. Keep file access, memory
+   management and waits out of the consumer.
+4. On a seek, advance a generation counter. Discard queued blocks from
+   the old generation and publish new blocks after preparation succeeds.
+   An unsuccessful seek must never publish stale samples as the target.
+
+An alternative for a host that can hand off exclusive ownership is
+`vac4_prepare` followed by `vac4_read_ready`. Preparation does the work
+without advancing. The ready read copies a prepared interval and advances.
+For example, prepare 4,096 frames, then request eight blocks of 512.
+If the interval is missing, the ready call returns `VAC4_NOT_READY`
+and fills the buffer with zeros. Schedule another worker refill.
+Neither entry permits a simultaneous call on the same handle.
+
+## Choose a source
+
+Use `vac4_open` for a complete local MP4 or sync stream up to 256 MiB.
+It retains a copy and handles supported MP4 edits. Use `vac4_open_reader`
+for longer recordings. A callback provides stable byte ranges. Supply a
+sample map for demuxed MP4, with offsets to raw payloads in decode order.
+Apply the edit list in the host on that path. A transport demuxer can
+provide a logical sync stream. The handle needs the final byte length
+and random access for its entire lifetime.
+
+Indexing does not synthesize the programme. A later CRC, payload or
+source error can still stop a refill. Surface `vac4_status_message`
+with the affected sample position. A callback returning a short read
+fails the request. Reopen on a changed source.
+
+## Speaker order
+
+Call `vac4_speaker` for each column before wiring the output. Channel
+order is stable during a traversal. Each row below gives native float
+order for a common case. A carrier can include silent columns.
+
+| Selection | Columns from left to right |
+|---|---|
+| Stereo | L R |
+| Channel mode 4 | L R C Ls Rs LFE |
+| Channel mode 12 | L R C Ls Rs Tfl Tfr Lb Rb Tbl Tbr LFE |
+| 5.1 object render | L R C LFE Ls Rs |
+| 7.1.4 object render | L R C LFE Ls Rs Lb Rb Tfl Tfr Tbl Tbr |
+| 9.1.6 object render | L R C LFE Ls Rs Lb Rb Lw Rw Tfl Tfr Tsl Tsr Tbl Tbr |
+
+Here s, b and w denote side, back and wide. T denotes a top speaker.
+Modes 5–10 can add back, wide or top front speakers. Modes 13–14 start
+with screen speakers and include wides. In mode 15 both low-frequency
+channels precede the other speakers.
+
+The CLI reorders WAV columns by ascending WAVEFORMATEXTENSIBLE speaker
+bit when every speaker has a distinct bit. If a position lacks one, it
+warns, preserves native order and writes mask zero. Preserve that order
+out of band for interchange. Samples are linear float with nominal full
+scale 1 and can exceed ±1. Treat peak management as an output decision.
+
+## Seek on the sample clock
+
+Convert time to a 64-bit **output sample frame** index using the rate
+from the handle. For instance, 2.5 seconds at 48 kHz is frame 120,000
+at any channel count. Avoid rounding the number of video frames and
+multiplying by a guessed packet length.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/seek-dark.svg">
+  <img src="images/seek-light.svg" alt="Exact replay starts from known history. Approximate playback settles from a preceding independent frame.">
+</picture>
+
+- **Exact** · Use `vac4_seek` for export, editing and repeatable reads.
+  It moves the cursor. A subsequent prepare or worker read may need to
+  replay from a snapshot, a splice or the beginning. Time the refill if
+  measuring latency.
+- **Approximate** · Use `vac4_seek_fast` for preview. It selects an
+  earlier independent frame and primes up to 4,096 sample frames. Mark
+  the resulting traversal approximate. `settling_frames` counts preceding
+  coded units and excludes the target unit. Sparse independent frames
+  may increase it beyond the requested minimum. Show the actual count.
+- **Return to exact** · Issue `vac4_seek` at the desired position even
+  if the approximate cursor is already there. It invalidates that window.
+  The worker discards the temporary decoder before the next exact refill.
+  A reset returns to zero. Neither operation promotes approximate state
+  into the exact snapshot cache.
+
+The [latency measurements](measurements.md#seek-latency-and-error) include
+a real recording with a persistent difference after long pre-roll.
+
+## Swift
+
+Use the `VespertineAC4` product on a single serial worker. The wrapper
+owns an opaque C handle, takes a copy of compressed input through C and
+throws `DecoderError` with a numeric code and a readable description.
+
+```swift
+import Foundation
+import VespertineAC4
+
+func preview(_ data: Data, tables: URL) throws -> [Float] {
+    let decoder = try Decoder(data: data, tables: tables)
+    guard let cut = try decoder.seekFast(to: decoder.frames / 2) else { return [] }
+    print(cut.approximate, cut.settlingFrames)
+    var samples = [Float](repeating: 0, count: 512 * decoder.channels)
+    let frames = try decoder.read(into: &samples)
+    return Array(samples.prefix(frames * decoder.channels))
+}
+```
+
+Use `try decoder.seek(to: frame)` for exact reads. For a moving object
+presentation choose, for example, `layout: .sevenOneFour` with
+`options: [.linearPower]` to request the optional law. Use `CAC4`
+directly for offset callbacks, speaker queries or prepared transfers.
