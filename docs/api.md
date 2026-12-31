@@ -1,0 +1,135 @@
+# C interface
+
+[vespertine_ac4.h](../include/vespertine_ac4.h) is the public interface.
+It works from C11 and C++20. All functions use C linkage. Treat the
+`VAC4Decoder` handle as opaque. Zero-initialize structures and use named
+constants. A handle has one owner at a time.
+
+## Open a selection
+
+```c
+VAC4Status vac4_open(const uint8_t *input, size_t bytes, const char *tables,
+                     const VAC4Options *options, VAC4Decoder **out);
+VAC4Status vac4_open_reader(const VAC4Reader *reader, const char *tables,
+                            const VAC4Options *options, VAC4Decoder **out);
+void vac4_close(VAC4Decoder *decoder);
+```
+
+Both opens index the source on the worker. The table directory is a
+nonempty NUL-terminated path shorter than 4,096 bytes. Pass a valid
+`out` address. On success, close the returned handle once on the worker.
+Failure leaves `*out` null. Closing null is safe. An open can succeed
+before a later packet fails validation.
+
+`vac4_open` copies up to 256 MiB of sync frames or a clear MP4 file, including
+its supported edits. The caller can release the bytes on return.
+`vac4_open_reader` uses the following members of `VAC4Reader`.
+
+| Field | Contract |
+|---|---|
+| `context` | Opaque caller state passed back on each call |
+| `size` | Stable, nonzero byte length as a 64-bit unsigned integer |
+| `read_at(context, offset, dst, count)` | Copy exactly `count` bytes at the absolute byte offset and return that count. A short read fails. |
+| `sample_count`, `sample_at` | Leave both zero for sync frames. For demuxed MP4, supply a positive count and a callback returning 1 after writing a 64-bit offset and 32-bit payload size for index 0 through count − 1. Exclude sync wrappers. The caller handles edits. |
+| `dac4`, `dac4_bytes` | Optional box body and length together, up to 65,536 bytes. Required for the stereo override on this path. |
+
+The callbacks run synchronously. Keep their state and underlying bytes stable
+until close. Do not reenter the handle. Depacketize transport data upstream.
+The reader accepts up to 1,400,000 units. See [blocks.c](../examples/blocks.c).
+
+## VAC4Options
+
+A null pointer selects zero defaults. The four fields are
+`uint32_t presentation_index`, `uint32_t render_channels`, `uint32_t flags`
+and `uint64_t max_pcm_bytes`. The presentation is a zero-based table-of-contents
+index. Render width 0 preserves channels. Widths 6, 12 and 16 select speaker
+renders for object presentations. A nonzero byte ceiling bounds the entire
+decoded length, independently of the bounded working window.
+
+Combine flags with bitwise OR.
+
+| Flag | Effect |
+|---|---|
+| `VAC4_REPAIR_SYNC` | Prefer AC-4 independence bits to conflicting MP4 track flags |
+| `VAC4_DSI_STEREO` | Use a matching version 1 stereo description with index and render width zero |
+| `VAC4_LINEAR_POWER` | Interpolate squared gains during object movement. Requires a render width. |
+| `VAC4_DEFAULT_PAN` | Substitute default positions for reserved dialogue angles in channel mixes |
+
+## Query the output
+
+```c
+VAC4Status vac4_describe(const VAC4Decoder *decoder, VAC4Info *info);
+VAC4Speaker vac4_speaker(const VAC4Decoder *decoder, uint32_t column);
+```
+
+`VAC4Info.frames` is the 64-bit number of sample frames on the output clock.
+`sample_rate` and `channels` are 32-bit counts. A sample frame contains one
+float per channel. Query every zero-based column for its speaker identity.
+The speaker function returns `VAC4_UNKNOWN` for a null handle or invalid
+column. A channel count cannot identify a room by itself.
+
+## Prepare and transfer
+
+```c
+VAC4Status vac4_prepare(VAC4Decoder *decoder, uint32_t frames);
+VAC4Status vac4_read_ready(VAC4Decoder *decoder, float *output,
+                           size_t capacity, size_t *frames_read);
+VAC4Status vac4_decode_block(VAC4Decoder *decoder, float *output,
+                             size_t capacity, size_t *frames_read);
+```
+
+- Prepare 1–65,536 sample frames starting at the cursor on a worker.
+  Preparation leaves the cursor in place. The internal refill step is at most
+  4,096 frames. EOF returns `VAC4_END`.
+- Both read functions take a capacity in **floats**, from 1 through 2²⁴, divisible
+  by the number of channels. Supply a writable buffer and count pointer.
+  The result is interleaved, unclipped, nominal full scale 1. Read the returned
+  count in **frames**. A successful short read zeroes the tail. EOF returns
+  `VAC4_END`, zero frames and silence.
+- `vac4_read_ready` transfers an existing window without reading the source,
+  allocating or locking. An unavailable interval returns `VAC4_NOT_READY`
+  with silence and no cursor change. The worker convenience call
+  `vac4_decode_block` refills as needed. On refill failure it restores the
+  starting cursor and clears the valid output buffer.
+
+## Position
+
+```c
+VAC4Status vac4_seek(VAC4Decoder *decoder, uint64_t position);
+VAC4Status vac4_reset(VAC4Decoder *decoder);
+VAC4Status vac4_seek_fast(VAC4Decoder *decoder, uint64_t position,
+                          uint32_t preroll, VAC4SeekResult *result);
+```
+
+Positions are output sample frames. A position past the end returns
+`VAC4_RANGE` and preserves the cursor. Exact seek accepts the end position.
+It schedules replay on the next worker read. Reset is exact seek to zero.
+Either operation retires any approximate cache from use.
+
+Fast seek runs on the worker. It primes up to 4,096 sample frames without
+advancing past the requested position. At the end it positions there and
+returns `VAC4_END`. Provide a non-null result. On success,
+`result.approximate` is 1 and `result.settling_frames` is the number of
+complete coded units preceding the target in the chosen history. Both
+fields are 32-bit unsigned. Use `VAC4_DEFAULT_PREROLL` (8) or supply a
+minimum. Zero selects the nearest usable independent unit. An earlier
+splice or file start may shorten the history. Sparse sync points may
+lengthen it. If priming fails, explicitly reposition before retrying.
+
+## Status codes
+
+`const char *vac4_status_message(VAC4Status status)` returns static UTF-8
+text. Branch on the enum. The wording may change.
+
+| VAC4Status | Meaning |
+|---|---|
+| `VAC4_OK`, `VAC4_END` | Success or exhausted source |
+| `VAC4_INVALID`, `VAC4_RANGE`, `VAC4_LIMIT` | Bad argument, position past end, or bounded resource exceeded |
+| `VAC4_TABLES` | Local numeric data missing or unreadable |
+| `VAC4_TRUNCATED`, `VAC4_MALFORMED`, `VAC4_UNSUPPORTED` | Short input, inconsistent syntax, or unsupported selection |
+| `VAC4_CRC`, `VAC4_SYNC`, `VAC4_CONTAINER` | Checksum, sync word, or container failure |
+| `VAC4_MEMORY`, `VAC4_INTERNAL`, `VAC4_IO` | Allocation, unexpected internal error, or reader failure |
+| `VAC4_NOT_READY` | Requested samples have not been prepared |
+| `VAC4_SYNC_CONFLICT` | MP4 track flags disagree with the TOC. Review `VAC4_REPAIR_SYNC`. |
+| `VAC4_STEREO_DESCRIPTION` | A matching stereo description is needed. Review `VAC4_DSI_STEREO`. |
+| `VAC4_DIALOGUE_ANGLE` | A reserved angle needs an explicit `VAC4_DEFAULT_PAN` decision. |
