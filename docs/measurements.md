@@ -113,6 +113,98 @@ build/response < pairs.in
 12 2 0 "local-12.f32" "reference-12.f32"
 ```
 
+## Surrounds at 25 and 29.97 fps
+
+The evidence points to the two encodes and the phase of the decorrelated
+signal. The measured A-CPL ramps follow the specified slot counts.
+No decoder adjustment was made.
+
+Use [selections](../evidence/selections.tsv) 11–12 for Voices and 23–26
+for Silent. Take the first 60 seconds at 48 kHz, zero-pad to twice that
+length and retain bins below 3 kHz. Maximize the absolute summed
+cross-correlation over all six channels once per pair. Advance the
+25 fps output by 276 samples for both programmes. The same-rate pairs
+need no shift. Levels below are second over first, with no gain fit.
+
+| Comparison | Left surround correlation | Right surround correlation | Left / right level (dB) |
+|---|---:|---:|---:|
+| Voices 128 kbps, 25 to 29.97 | 0.9703 | 0.8795 | +0.07 / +0.29 |
+| Silent 128 kbps, 25 to 29.97 | 0.6689 | 0.5984 | +0.95 / +0.98 |
+| Silent 192 kbps, 25 to 29.97 | 0.9803 | 0.9843 | +0.006 / +0.007 |
+| Silent 25 fps, 192 to 128 kbps | 0.5495 | 0.5198 | −1.83 / −0.84 |
+| Silent 29.97 fps, 192 to 128 kbps | 0.5437 | 0.5762 | −0.89 / +0.13 |
+
+### Which parameters change
+
+All six streams use channel mode 4. At 128 kbps every frame has
+`5_X_codec_mode` 3 (Part I table 97). A-SPX extends the front pair and
+centre, starting at QMF band 34. A-CPL mode 2 reconstructs each front
+and surround pair from band zero, with decorrelators D0 and D1 and
+transient ducking (5.7.7.4 and 5.7.7.6.1). At 192 kbps every frame has
+codec mode 1. A-SPX starts at band 32 and includes a separate surround
+pair. There is no A-CPL. Both crossovers are above 11 kHz.
+
+Each 128 kbps side carries one parameter set per frame. In Silent the
+3,978 frames at 25 fps have 86 left and 87 right steep updates. The
+4,768 frames at 29.97 have 75 and 69. All other updates are smooth.
+Table 189 and 5.7.7.3 pseudocode 109 give the smooth weight as
+`(t + 1) / N` for zero-based slot t. N is the internal frame length
+divided by 64, hence 32 or 24. Two sets would split at floor(N/2).
+Steep changes take effect at the signalled slot. There is no scaling
+by the alternating external sample count.
+
+For both programmes a separate calculation from the preceding and
+current endpoints agreed with every applied alpha and beta in bands
+0–7 to within 4.5 × 10⁻¹⁶. Both rates buffered one frame of controls.
+The last queued set lies beyond the decoded interval. The synthetic
+[slot test](../spectral-tests/coupling.cpp) checks both clocks with
+one and two sets and a last-slot step.
+
+### Where the difference enters
+
+Write a surround as the sum of a direct term and a decorrelated term
+(Part I pseudocodes 116–117). For the input mid signal x and ducked
+decorrelator output y driven by 2x, these are √2 (1 − α)x and
+−√2 βy/2. In a diagnostic pass retain only the first term at that
+sum. Subtract its PCM from the ordinary output to isolate the second.
+All four other WAV channels stayed identical.
+
+For Silent the direct terms correlate at **0.9591 / 0.9579** across
+rates. The decorrelated terms correlate at **0.3126 / 0.0416**. Their
+squared differences account for 91.1% / 96.0% of total surround
+difference power, with the direct terms accounting for 7.9% / 5.4%
+and the signed cross terms for +1.0% / −1.4%. The level change has
+a related cause. Relative to 25 fps total power, the change in twice
+the inner product of the two terms is +20.56 / +25.55 percentage
+points out of +24.37 / +25.24 total. Voices puts much less energy
+into the decorrelated term, 3–16% of surround power across the two
+rates versus 36–49% in Silent.
+
+The same filter coefficients need not give the same phase at a given
+frequency. Table 198 delays bands 0–6 by seven slots before all-pass
+filtering. One slot lasts 1.25 or 1.3903 ms. For a steady 600 Hz cosine
+the table 199 response predicts a direct-to-D0 correlation of +0.2740
+or −0.5731, respectively. A QMF analysis, filter and synthesis check
+over 3,072 slots after discarding 1,024 gave +0.2740 and −0.5731.
+This effect requires no time-varying parameters.
+
+The first minute's level difference is concentrated in seconds 54–60.
+Before then the left and right differences are +0.13 and −0.21 dB,
+rising to +1.40 and +1.43 dB over those six seconds. Across the full
+minute the 375–750 Hz band gains +1.53 / +1.84 dB while 1.5–3 kHz
+loses 0.40 / 1.08 dB. In the final six seconds of that minute all
+150 and 180 parameter intervals per side are smooth. Summing QMF
+power in bands 0–6 over those intervals gives cross terms of −35.8%
+and −9.9% of surround power at 25 fps, versus −3.9% and +20.4% at
+29.97. The QMF bands span different physical frequencies at each rate.
+
+For the 30-second 25 fps reference at 128 kbps the below-3-kHz error
+relative to each surround's reference power is −117.6 / −118.1 dB
+using the 97.5-sample alignment above. There is no matching independent
+29.97 fps reference here. The checks cannot establish absolute accuracy
+at that rate, isolate the encoder's contribution or resolve the ducker
+state wording in pseudocodes 112–113 independently.
+
 ## One moving signal
 
 A 15-frame scene with nine objects supplies an isolated handoff from
