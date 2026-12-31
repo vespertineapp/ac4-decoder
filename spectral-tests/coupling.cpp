@@ -123,3 +123,34 @@ TEST(decorrelation_ducking) {
     const double target=.1688*.25*std::pow(.75,7)/(1.5*(weight+1e-9));
     CHECK(std::abs(out[1]-target)<1e-12);
 }
+
+// I table 189 and pseudocode 109. With beta zero and a unit mid
+// signal, 1 - surround (before the final gain) recovers alpha.
+TEST(coupling_at_25_and_2997) {
+    AcplTables plan(tables());
+    for (unsigned slots:{32u,24u}) {
+        AcplSynthesis engine;
+        AcplControl ctrl{};
+        QmfFrame mid{},surround{};
+        auto check=[&](auto expected) {
+            for (unsigned t=0;t<slots;++t) mid[t][0]=1.;
+            engine.pair(plan,ctrl,mid,surround,slots,0,0);
+            for (unsigned t=0;t<slots;++t)
+                CHECK(std::abs(surround[t][0]-(1.-expected(t)))<1e-14);
+        };
+        ctrl.count=1;
+        ctrl.values[0][0][0]=.75;
+        check([&](unsigned t) {return .75*(t+1)/slots;});
+        ctrl.count=2;
+        ctrl.values[0][0][0]=-.25;
+        ctrl.values[1][0][0]=.25;
+        check([&](unsigned t) {
+            const unsigned half=slots/2;
+            return t<half?.75-double(t+1)/half:-.25+.5*(t+1-half)/half;
+        });
+        ctrl.count=1;
+        ctrl.steep=true;
+        ctrl.times[0]=slots-1;
+        check([&](unsigned t) {return t==slots-1?-.25:.25;});
+    }
+}
