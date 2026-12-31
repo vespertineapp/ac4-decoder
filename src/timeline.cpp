@@ -357,7 +357,7 @@ struct Timeline::State {
                 mode=order.mode;
             } else {
                 auto& objects=std::get<ObjectProgram>(initial);
-                (void)objects.position(head);
+                objects.renderPresentation(head);
                 width=objects.width;
             }
             require(width && width<=24 && duration,Error::unsupported);

@@ -50,11 +50,27 @@ unsigned ObjectProgram::position(const Frame& f) const {
     return *found;
 }
 
-std::vector<float> ObjectProgram::mixPresentation(Bytes raw,Frame f) {
+const Presentation& ObjectProgram::renderPresentation(const Frame& f) const {
     const auto& p=f.presentations[position(f)];
-    require(p.version==1 && p.metadata && p.factor==1 && p.fraction==1 && !p.multiPID &&
+    require(p.version==1 && p.metadata && p.factor==1 && !p.multiPID &&
             !p.groups.empty() && p.groups.size()<=16 && (!p.config || p.config==0 ||
             p.config==2 || p.config==3 || p.config==5),Error::unsupported);
+    bool objects=false;
+    for (unsigned id:p.groups) {
+        const auto& g=f.groups[id];
+        require(g.present && !g.hsf && !g.audio.empty(),Error::unsupported);
+        if (g.audio.front().kind==Kind::channel)
+            require(!g.oamd && !p.alternative && !requestTarget,Error::unsupported);
+        else objects=true;
+    }
+    require(objects,Error::unsupported);
+    return p;
+}
+
+std::vector<float> ObjectProgram::mixPresentation(Bytes raw,Frame f) {
+    const auto& p=renderPresentation(f);
+    // The timeline assembles fractional transmissions before decoding.
+    require(p.fraction==1,Error::unsupported);
     if (previous) {
         const auto& before=previous->presentations[position(*previous)];
         require(before.id==p.id && before.groups==p.groups && before.config==p.config &&
@@ -69,14 +85,11 @@ std::vector<float> ObjectProgram::mixPresentation(Bytes raw,Frame f) {
     detail::validateAuxiliary(raw,f,p);
     claim(*p.metadata);
     for (unsigned id:p.emdf) claim(id);
-    bool staticOnly=true,bass=false,hasObjects=false,hasHeightCore=false;
+    bool staticOnly=true,bass=false,hasHeightCore=false;
     unsigned streams=0,count=0,inputs=0;
     for (unsigned id:p.groups) {
         const auto& g=f.groups[id];
-        require(g.present && !g.hsf && !g.audio.empty(),Error::unsupported);
         const bool channels=g.audio.front().kind==Kind::channel;
-        if (channels) require(!g.oamd && !p.alternative && !requestTarget,Error::unsupported);
-        else hasObjects=true;
         if (g.oamd) claim(*g.oamd);
         for (const auto& a:g.audio) {
             require(++streams<=32,Error::limit);
@@ -101,7 +114,6 @@ std::vector<float> ObjectProgram::mixPresentation(Bytes raw,Frame f) {
         if (!channels) count+=unsigned(objectLayout(g,reduced).size());
         require(count<=128 && inputs<=128,Error::limit);
     }
-    require(hasObjects,Error::unsupported);
     const auto section=f.streams[*p.metadata];
     detail::Bits b(raw.subspan(section.offset,section.size));
     if (p.alternative) targets=targetReader.read(b,streams);

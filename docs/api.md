@@ -46,6 +46,15 @@ index. Render width 0 preserves channels. Widths 6, 12 and 16 select speaker
 renders for object presentations. A nonzero byte ceiling bounds the entire
 decoded length, independently of the bounded working window.
 
+Both opens check the selected presentation in the first frame’s table of
+contents (TOC). A speaker render requires at least one direct object or
+A-JOC group. A channel bed can accompany it. A channel-only selection
+returns `VAC4_UNSUPPORTED` at open for any render width, even if the
+channel count matches. The TOC distinguishes these cases without reading
+audio. Fractional transmissions use the first fragment’s TOC. Assembly,
+payload and metadata checks, and changes in later frames can still fail
+during preparation or decoding.
+
 Combine flags with bitwise OR.
 
 | Flag | Effect |

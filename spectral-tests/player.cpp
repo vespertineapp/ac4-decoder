@@ -312,3 +312,25 @@ TEST(approximate_seek_then_exact_replay) {
         CHECK(std::equal(cut.begin(),cut.end(),reference.begin()));
     }
 }
+
+namespace {
+void rejectSelection(const char* path,VAC4Options options,VAC4Status expected) {
+    ReadProbe input;
+    input.bytes=bytes(path);
+    auto reader=input.reader();
+    for (bool callback:{false,true}) {
+        VAC4Decoder* out=nullptr;
+        auto result=callback?vac4_open_reader(&reader,".build",&options,&out):
+            vac4_open(input.bytes.data(),input.bytes.size(),".build",&options,&out);
+        Handle handle(out,vac4_close);
+        CHECK(result==expected && !handle);
+    }
+}
+}
+TEST(player_requires_objects_at_open) {
+    for (unsigned width:{12,6,16}) {
+        rejectSelection(".build/seek-dual",{1,width,0,0},VAC4_UNSUPPORTED);
+        VAC4Options opt{0,width,0,0};
+        CHECK(openFixture(".build/object-options-0",&opt));
+    }
+}

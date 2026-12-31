@@ -52,6 +52,7 @@ class ObjectProgram {
     std::optional<Metadata> info;
     std::deque<std::vector<double>> gains;
     unsigned position(const Frame&) const;
+    const Presentation& renderPresentation(const Frame&) const;
     std::vector<float> mixPresentation(Bytes,Frame);
     void convert(const Frame&,std::vector<float>&);
     double correction=1;
