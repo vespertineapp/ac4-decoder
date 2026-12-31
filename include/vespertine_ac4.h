@@ -79,6 +79,9 @@ void vac4_close(VAC4Decoder *decoder);
    nothing and perform no I/O. */
 VAC4Status vac4_describe(const VAC4Decoder *decoder, VAC4Info *info);
 VAC4Speaker vac4_speaker(const VAC4Decoder *decoder, uint32_t column);
+/* Bit i marks a native output column to route, using the first TOC.
+   Object renders include every target. NULL returns zero. */
+uint32_t vac4_active_columns(const VAC4Decoder *decoder);
 /* Worker only. Fill a bounded window of 1..65536 sample frames at
    the cursor without advancing it. At EOF returns END. */
 VAC4Status vac4_prepare(VAC4Decoder *decoder, uint32_t frames);

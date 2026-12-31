@@ -51,7 +51,9 @@ fails the request. Reopen on a changed source.
 
 ## Speaker order
 
-Call `vac4_speaker` for each column before wiring the output. Channel
+Read `vac4_active_columns` and call `vac4_speaker` for each set bit before
+wiring the output. Keep the full interleaved stride. See the
+[mask example](api.md#query-the-output) for a 5.1.4 carrier. Channel
 order is stable during a traversal. Each row below gives native float
 order for a common case. A carrier can include silent columns.
 

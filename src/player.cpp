@@ -140,6 +140,9 @@ VAC4Status vac4_open_reader(const VAC4Reader* reader,const char* tables,
                             const VAC4Options* options,VAC4Decoder** out) {
     return openSource(reader,nullptr,0,tables,options,out);
 }
+uint32_t vac4_active_columns(const VAC4Decoder* decoder) {
+    return decoder?decoder->timeline->activeColumns():0;
+}
 void vac4_close(VAC4Decoder* decoder) { delete decoder; }
 
 VAC4Status vac4_prepare(VAC4Decoder* decoder,uint32_t frames) {

@@ -79,13 +79,44 @@ Combine flags with bitwise OR.
 ```c
 VAC4Status vac4_describe(const VAC4Decoder *decoder, VAC4Info *info);
 VAC4Speaker vac4_speaker(const VAC4Decoder *decoder, uint32_t column);
+uint32_t vac4_active_columns(const VAC4Decoder *decoder);
 ```
 
 `VAC4Info.frames` is the 64-bit number of sample frames on the output clock.
 `sample_rate` and `channels` are 32-bit counts. A sample frame contains one
 float per channel. Query every zero-based column for its speaker identity.
 The speaker function returns `VAC4_UNKNOWN` for a null handle or invalid
-column. A channel count cannot identify a room by itself.
+column. It names the carrier even when a column is inactive.
+
+Use `vac4_active_columns` before routing. Bit `i` corresponds to zero-based
+column `i` in the native interleaved output. A set bit means the layout can
+use that column. A null handle returns zero. The query performs no I/O or
+allocation. The Swift wrapper exposes the same bits as
+`Decoder.activeColumnMask`. The C structures and sample stride are unchanged.
+
+```c
+uint32_t active = vac4_active_columns(decoder);
+for (uint32_t i = 0; i < info.channels; ++i) {
+    if (active & (UINT32_C(1) << i))
+        route(i, vac4_speaker(decoder, i));
+}
+```
+
+This is a snapshot of the selected presentation in the first TOC. It
+describes signalling, independent of sample levels. In modes 11–14 the
+back, centre and two height pairs can carry encoded silence (Part II,
+tables 57–59). A lone top pair carries side heights in the indicated
+front or back slots. A channel mix can move that pair or fill a column
+from another element. The mask includes possible pan destinations when
+the angles depend on payload metadata. A stereo override sets both bits.
+An object render sets all target bits, even if an object never reaches
+a particular speaker. The snapshot does not track later source changes.
+Reopen at a known layout change to inspect the new selection.
+
+For mode 12 with presence 7 the mask is `0xE7F`. Keep the 12-float stride
+and route columns 0–6 and 9–11. Back left and right occupy native columns
+7 and 8. In the CLI’s reordered WAV they occupy 4 and 5. Never apply the
+native mask directly to reordered samples.
 
 ## Prepare and transfer
 

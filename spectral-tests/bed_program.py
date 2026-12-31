@@ -184,3 +184,18 @@ if __name__=='__main__':
                     raw=octets(prefix+pres+headers+sizes)+b''.join(items)
                     f.write(struct.pack('<H',len(raw))+raw)
                 f.write(struct.pack('<'+'d'*len(levels),*levels))
+
+    # One channel presentation, with each possible combination of the
+    # presence fields. The routing query must work before reading audio.
+    from seek import wrap
+    for flags in range(16):
+        mode=12 if flags==7 else 11+flags%4
+        head,audio,_=bed(mode)
+        payload=octets(audio)
+        blob=struct.pack('>H',2*len(payload))+payload+octets('0000'+bits(1,7)+'000')
+        meta=octets('0'+bits(96,7)+'0'*36)
+        prefix='10'+bits(0,10)+'0111011100'
+        pres='1100110'+'0'*10+'0000000101'
+        group='1011'+head[:-4]+bits(flags,4)+'001000'
+        sizes='10'+bits(len(blob),11)+bits(len(meta),11)
+        (build/f'carrier-{flags}').write_bytes(wrap(octets(prefix+pres+group+sizes)+blob+meta))

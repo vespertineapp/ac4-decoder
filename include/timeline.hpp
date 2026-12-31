@@ -154,6 +154,8 @@ public:
     // Stable dry channel mode observed so far. Absent for renders,
     // processed layouts or a mode change across a source splice.
     std::optional<unsigned> channelMode() const;
+    // Native routing from the first TOC for headers-only opens.
+    uint32_t activeColumns() const;
     // Offline. Keep at most eight additional exact decoder states. Returns
     // the maximum number of preceding units per contiguous range. Zero clears.
     unsigned buildSeekIndex(unsigned points);

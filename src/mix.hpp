@@ -16,6 +16,7 @@ struct ChannelOrder {
     Route position(unsigned angle,bool legacy=false) const;
 };
 ChannelOrder dryOrder(const Frame&,const Presentation&);
+uint32_t activeColumns(const Frame&,const Presentation&,const ChannelOrder&);
 inline double customGain(Bits& b,bool first=false) {
     unsigned c=b.get(3);
     if (c==7) return 0.;

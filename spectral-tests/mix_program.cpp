@@ -368,6 +368,9 @@ TEST(immersive_presence_combinations) {
         Music player(seed);
         auto pcm=player.decode(data);
         CHECK(player.metadata().mix.presence==mask);
+        const auto layout=detail::dryOrder(header,header.presentations.front());
+        const auto active=detail::activeColumns(header,header.presentations.front(),layout);
+        for (unsigned c=0;c<width;++c) CHECK(bool(active&(1u<<c))==(line[c]!=0));
         CHECK(player.channelCount()==width && pcm.size()==2048*width);
         for (unsigned c=0;c<width;++c) {
             double error=0,peak=0;

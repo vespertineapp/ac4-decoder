@@ -17,6 +17,15 @@ Role role(const Presentation& p,const Group& g,unsigned i) {
     } else if (i) return i==2 || p.config==2 ? Role::associated : Role::dialogue;
     return Role::main;
 }
+// II tables 57–59 describe the original content in the carrier.
+bool carried(Anchor id,unsigned flags) {
+    using enum Anchor;
+    if (id==BackLeft || id==BackRight) return flags&8;
+    if (id==Center) return flags&4;
+    if (id==TopFrontLeft || id==TopFrontRight) return flags&1;
+    if (id==TopBackLeft || id==TopBackRight) return flags&2;
+    return true;
+}
 // II 6.3.3.1.29–30. Carry a single top pair on the front
 // columns in the mixed layout. The two carrier choices denote
 // the same side heights and do not add up to a four-height source.
@@ -43,11 +52,9 @@ struct Presence {
         if (a.presence) {
             const auto flags=*a.presence;
             const auto top=flags&3;
-            if ((id==Center && !(flags&4)) ||
-                ((id==BackLeft || id==BackRight) && !(flags&8))) return weights;
+            if (!carried(id,flags)) return weights;
             const bool front=id==TopFrontLeft || id==TopFrontRight;
             const bool back=id==TopBackLeft || id==TopBackRight;
-            if ((front && !(top&1)) || (back && !(top&2))) return weights;
             if ((front || back) && top!=3) {
                 const bool left=id==TopFrontLeft || id==TopBackLeft;
                 if (output.mode==15) id=left?TopSideLeft:TopSideRight;
@@ -86,6 +93,48 @@ ChannelOrder detail::dryOrder(const Frame& frame,const Presentation& p) {
     }
     require(mask!=0,Error::unsupported);
     return superset(mask,three);
+}
+uint32_t detail::activeColumns(const Frame& f,const Presentation& p,const ChannelOrder& output) {
+    uint32_t active=0;
+    const auto& first=f.groups.at(p.groups.front());
+    if (p.groups.size()==1 && first.audio.size()==1) {
+        const auto flags=first.audio.front().presence.value_or(15);
+        for (unsigned i=0;i<output.size;++i)
+            if (carried(output.speakers[i],flags)) active|=1u<<i;
+        return active;
+    }
+
+    // A mix can move a single height pair or fill a missing speaker
+    // from another group. Use the same embedding as the mixer.
+    auto each=[&](auto visit) {
+        for (unsigned i=0;i<p.groups.size();++i) {
+            const auto& g=f.groups.at(p.groups[i]);
+            const auto type=role(p,g,i);
+            if (type!=Role::enhancement)
+                for (const auto& a:g.audio) visit(a,type);
+        }
+    };
+    Presence presence;
+    each([&](const Audio& a,Role type) {presence.add(a,type);});
+    each([&](const Audio& a,Role type) {
+        ChannelOrder source(*a.channelMode);
+        if (type==Role::dialogue || (type==Role::associated && source.size==1)) {
+            // Angles come from payload metadata. Keep every horizontal destination.
+            for (unsigned i=0;i<output.size;++i) {
+                using enum Anchor;
+                auto id=output.speakers[i];
+                if (id==Left || id==Right || id==Center || id==SideLeft || id==SideRight ||
+                    id==BackLeft || id==BackRight || id==WideLeft || id==WideRight ||
+                    id==ScreenLeft || id==ScreenRight) active|=1u<<i;
+            }
+            return;
+        }
+        for (unsigned c=0;c<source.size;++c) {
+            auto weights=source.size==1?output.position(0):presence.embed(output,a,source.speakers[c]);
+            for (unsigned i=0;i<output.size;++i) if (weights[i]) active|=1u<<i;
+        }
+    });
+    return active;
 }
 ChannelOrder::ChannelOrder(unsigned m):mode(m) {
     require(mode<=15);

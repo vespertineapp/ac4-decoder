@@ -238,6 +238,7 @@ struct Timeline::State {
     std::vector<std::unique_ptr<Cursor>> anchors;
     Decoder initial;
     unsigned hz{},width{},warm{};
+    uint32_t active{};
     std::optional<unsigned> mode;
     bool modeChanged{},approximate{};
     uint64_t first{},duration{};
@@ -355,10 +356,12 @@ struct Timeline::State {
                 auto order=w.dsiStereo?detail::ChannelOrder(1):detail::dryOrder(head,p);
                 width=order.size;
                 mode=order.mode;
+                active=w.dsiStereo?3u:detail::activeColumns(head,p,order);
             } else {
                 auto& objects=std::get<ObjectProgram>(initial);
                 objects.renderPresentation(head);
                 width=objects.width;
+                active=(1u<<width)-1;
             }
             require(width && width<=24 && duration,Error::unsupported);
             return;
@@ -482,6 +485,7 @@ Timeline::~Timeline()=default;
 uint64_t Timeline::length() const {return state->duration;}
 unsigned Timeline::sampleRate() const {return state->hz;}
 unsigned Timeline::channelCount() const {return state->width;}
+uint32_t Timeline::activeColumns() const {return state->active;}
 unsigned Timeline::preroll() const {return state->warm;}
 std::optional<unsigned> Timeline::channelMode() const {
     return state->modeChanged?std::nullopt:state->mode;

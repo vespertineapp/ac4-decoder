@@ -345,3 +345,31 @@ TEST(player_end_of_presentations) {
     rejectSelection(".build/object-options-0",{2,12,0,0},VAC4_RANGE);
     rejectSelection(".build/object-options-0",{0,0,0,0},VAC4_UNSUPPORTED);
 }
+
+TEST(player_active_columns) {
+    CHECK(vac4_active_columns(nullptr)==0);
+    CHECK(vac4_active_columns(openFixture(".build/seek-13").get())==1);
+    VAC4Options render{0,12,0,0};
+    CHECK(vac4_active_columns(openFixture(".build/object-options-0",&render).get())==0xfff);
+    for (unsigned flags=0;flags<16;++flags) {
+        const auto path=".build/carrier-"+std::to_string(flags);
+        ReadProbe p;
+        p.bytes=bytes(path.c_str());
+        auto r=p.reader();
+        VAC4Decoder* out=nullptr;
+        CHECK(vac4_open_reader(&r,".build",nullptr,&out)==VAC4_OK);
+        Handle d(out,vac4_close);
+        p.fail=true;
+        VAC4Info info{};
+        const unsigned width=flags==7?12:11+flags%4;
+        CHECK(vac4_describe(out,&info)==VAC4_OK && info.channels==width);
+        unsigned expected=(1u<<width)-1;
+        if (!(flags&8)) expected&=~(3u<<7);
+        if (!(flags&4)) expected&=~(1u<<2);
+        if (!(flags&2)) expected&=~(3u<<9);
+        if (!(flags&1)) expected&=~(3u<<5);
+        CHECK(vac4_active_columns(out)==expected);
+        CHECK(vac4_speaker(out,7)==VAC4_BACK_LEFT && vac4_speaker(out,8)==VAC4_BACK_RIGHT);
+        if (flags==7) CHECK(expected==0xe7f && vac4_speaker(out,11)==VAC4_LFE);
+    }
+}
