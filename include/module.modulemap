@@ -1,0 +1,4 @@
+module CAC4 {
+    header "vespertine_ac4.h"
+    export *
+}

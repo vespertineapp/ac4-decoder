@@ -466,7 +466,7 @@ Spectra MusicAsf::core(Bytes audio,unsigned mode,unsigned sequence,unsigned base
         // omitted track as well so that selector changes retain overlap.
         if (separateDialogue) return;
         unsigned k=0;
-        auto apply=[&](unsigned u,unsigned v,bool reverse=false) {
+        auto apply=[&](size_t u,size_t v,bool reverse=false) {
             if (reverse) std::swap(u,v);
             mix(result.lines[id[u]],result.lines[id[v]],params[k++]);
         };
