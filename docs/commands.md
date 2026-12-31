@@ -27,7 +27,7 @@ Use the JSON keys below to separate track facts from frame-local facts.
 | Input | `container`, `pid`, `protection`, `crc_verified_frames`, `sync_flag_conflicts` |
 | Time | `base_hz`, `frame_rate`, `rate_index`, `frames`, `independent_frames`, `coded_samples`, `clock_change`, `counter_discontinuities` |
 | MP4 | `dac4_version`, `descriptions`, `edits`, `edited_base_samples` |
-| `presentations[]` | `index`, `id`, `version`, `enabled`, `groups`, `factor`, `fraction`, `multi_pid`, `pre_virtualized`, `alternative`, `loudness`, `drc` |
+| `presentations[]` | `index`, `id`, `version`, `enabled`, `groups`, `factor`, `fraction`, `multi_pid`, `pre_virtualized`, `alternative`, `active_columns`, `loudness`, `drc` |
 | `groups[]` | `language`, `language_fragment`, `classifier`, `object_metadata_stream`, `audio` |
 | `audio[]` | `kind`, `substream`, `sample_multiplier`, `bitrate_index`, channel mode and presence or object count, downmix and bass signalling |
 
@@ -35,7 +35,11 @@ The metadata snapshot is from `metadata_frame` 0. Rates describe that
 frame when the clock changes. A fragmented language label may continue
 in subsequent frames. A presentation can share groups with another.
 Resolve its group indices before attributing a language or object count.
-Check `presence` alongside an immersive carrier's nominal width.
+For a channel presentation, `active_columns` lists the zero-based native
+columns to route, in the [C interface order](integration.md#speaker-order).
+It is null when the native layout is unresolved or requires an object render.
+The WAV writer can reorder the columns. Check `presence` for individual
+immersive elements.
 
 Loudness values are signalled data. Integrated, speech, short-term and
 momentary levels use LKFS, range uses LU, true peak uses dBTP and

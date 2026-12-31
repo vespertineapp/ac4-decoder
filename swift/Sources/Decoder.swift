@@ -35,6 +35,8 @@ public final class Decoder {
     public let frames: UInt64
     public let sampleRate: Int
     public let channels: Int
+    /// Bit i marks native column i for routing from the first frame.
+    public let activeColumnMask: UInt32
 
     public init(data: Data, tables: URL, presentation: UInt32 = 0,
                 layout: Layout = .native, options: Options = [], maxPCMBytes: UInt64 = 0) throws {
@@ -58,6 +60,7 @@ public final class Decoder {
         frames = info.frames
         sampleRate = Int(info.sample_rate)
         channels = Int(info.channels)
+        activeColumnMask = vac4_active_columns(decoder)
     }
 
     deinit { vac4_close(handle) }

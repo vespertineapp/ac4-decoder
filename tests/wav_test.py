@@ -61,3 +61,8 @@ with TemporaryDirectory(dir='.') as folder:
         wave(dest,width,32)
     assert 'range' in run('decode',mono,root/'missing.wav','--id','7',status=1).lower()
     assert 'range' in run('render',obj,root/'missing.wav','--layout','7.1.4','--id','7',status=1).lower()
+    carrier=build/'carrier-7'
+    active=[0,1,2,3,4,5,6,9,10,11]
+    assert json.loads(run('info',carrier,'--json'))['presentations'][0]['active_columns']==active
+    assert 'Active columns  0 1 2 3 4 5 6 9 10 11' in run('info',carrier)
+    assert json.loads(run('info',obj,'--json'))['presentations'][0]['active_columns'] is None

@@ -200,6 +200,20 @@ void describe(Object& root,std::ostream& text,const Frame& f,Bytes raw) {
             text<<' '<<id;
         }
         entry.raw("groups",ids.str());
+        std::optional<uint32_t> active;
+        if (!needsDescription && p.enabled && !p.multiPID && !p.groups.empty()) {
+            try { active=detail::activeColumns(f,p,detail::dryOrder(f,p)); }
+            catch (Error) {} // No native channel layout, e.g. an object presentation.
+        }
+        if (active) {
+            List columns;
+            text<<"\n    Active columns ";
+            for (unsigned c=0;c<24;++c) if (*active&(1u<<c)) {
+                columns.add(std::to_string(c));
+                text<<' '<<c;
+            }
+            entry.raw("active_columns",columns.str());
+        } else entry.raw("active_columns","null");
         try { reportMetadata(entry,text,control(raw,f,p)); }
         catch (Error) {
             text<<"\n    Loudness and DRC unavailable in this frame";

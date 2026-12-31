@@ -8,4 +8,6 @@
 - Read through a C interface or a Swift wrapper. Use exact replay or request approximate pre-roll.
 - Select linear power for moving objects. The default follows the published linear gain rule.
 - Distinguish container flag conflicts, missing stereo descriptions and reserved dialogue angles.
+- Reject channel-only speaker renders at open. Return `VAC4_RANGE` for absent presentation indices and IDs.
+- Expose active native columns in C, Swift and `ac4 info`. Existing C structures and PCM order are unchanged.
 - Generate the numerical data locally from pinned ETSI publications.
