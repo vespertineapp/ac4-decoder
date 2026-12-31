@@ -34,7 +34,7 @@ typedef enum {
 enum { VAC4_REPAIR_SYNC = 1, VAC4_DSI_STEREO = 2, VAC4_LINEAR_POWER = 4,
        VAC4_DEFAULT_PAN = 8 };
 typedef struct {
-    uint32_t presentation_index; /* zero-based TOC index, zero for DSI stereo */
+    uint32_t presentation_index; /* zero-based TOC index, RANGE past last. Zero for DSI stereo */
     uint32_t render_channels;    /* 0 for channels, 6/12/16 for object presentations */
     uint32_t flags;              /* optional flags above, LINEAR_POWER requires a render */
     uint64_t max_pcm_bytes;      /* optional total output limit, zero disables it */

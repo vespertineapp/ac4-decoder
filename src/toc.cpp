@@ -291,6 +291,28 @@ public:
 }
 void presentations(Bits& b, Frame& f, unsigned count) { Toc(f).read(b,count); }
 
+unsigned presentationIndex(const Frame& f,std::optional<unsigned> index,std::optional<unsigned> id) {
+    if (index) {
+        require(*index<f.presentations.size(),Error::range);
+        require(f.presentations[*index].enabled,Error::unsupported);
+        return *index;
+    }
+    require(id.has_value(),Error::unsupported);
+    std::optional<unsigned> found;
+    bool present=false;
+    for (unsigned i=0;i<f.presentations.size();++i) {
+        const auto& p=f.presentations[i];
+        if (p.id!=id) continue;
+        present=true;
+        if (!p.enabled) continue;
+        require(!found,Error::unsupported);
+        found=i;
+    }
+    require(present,Error::range);
+    require(found.has_value(),Error::unsupported);
+    return *found;
+}
+
 void validateReferences(const Frame& f) {
     const auto n = f.streams.size();
     auto check = [n](std::optional<unsigned> index, unsigned count = 1) {

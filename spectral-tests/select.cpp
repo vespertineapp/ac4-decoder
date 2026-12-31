@@ -50,5 +50,7 @@ TEST(presentation_choice) {
     CHECK(second.decode(frames[0]).size()==12288);
     rejects([&]{second.decode(frames[1]);});
     rejects([&]{create().decode(frames[0]);});
-    rejects([&]{auto bad=create();bad.selectIndex(2);bad.decode(frames[0]);});
+    rejects([&]{auto bad=create();bad.selectIndex(2);bad.decode(frames[0]);},Error::range);
+    rejects([&]{auto bad=create();bad.selectId(3);bad.decode(frames[0]);},Error::range);
+    rejects([&]{auto bad=create();bad.selectId(1);bad.decode(frames[6]);},Error::unsupported);
 }

@@ -1,6 +1,7 @@
 #include "emdf.hpp"
 #include "timeline.hpp"
 #include "payload.hpp"
+#include "toc.hpp"
 #include "mix.hpp"
 #include <cmath>
 #include <algorithm>
@@ -33,21 +34,7 @@ void ObjectProgram::elementGains(Bytes raw,const Frame& f,const Group& g) {
     require(audioGains.size()<=5);
 }
 unsigned ObjectProgram::position(const Frame& f) const {
-    if (requestIndex) {
-        require(*requestIndex<f.presentations.size() && f.presentations[*requestIndex].enabled,
-                Error::unsupported);
-        return *requestIndex;
-    }
-    std::optional<unsigned> found;
-    for (unsigned i=0;i<f.presentations.size();++i) {
-        auto& p=f.presentations[i];
-        if (requestId && p.enabled && p.id==requestId) {
-            require(!found,Error::unsupported);
-            found=i;
-        }
-    }
-    require(found.has_value(),Error::unsupported);
-    return *found;
+    return detail::presentationIndex(f,requestIndex,requestId);
 }
 
 const Presentation& ObjectProgram::renderPresentation(const Frame& f) const {

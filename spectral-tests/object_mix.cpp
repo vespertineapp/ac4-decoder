@@ -67,7 +67,7 @@ TEST(object_program_damage) {
     auto initial=objectReader(6);
     auto bad=initial;
     bad.selectPresentationId(4);
-    rejects([&]{bad.decode(raw);});
+    rejects([&]{bad.decode(raw);},Error::range);
     initial.selectPresentationIndex(1);
     initial.configure({-24,true,4,1,0});
     rejects([&]{initial.selectPresentationId(1);});

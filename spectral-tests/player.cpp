@@ -334,3 +334,14 @@ TEST(player_requires_objects_at_open) {
         CHECK(openFixture(".build/object-options-0",&opt));
     }
 }
+TEST(player_end_of_presentations) {
+    for (unsigned i:{1u,7u,UINT32_MAX}) {
+        rejectSelection(".build/seek-13",{i,0,0,0},VAC4_RANGE);
+        rejectSelection(".build/seek-13",{i,12,0,0},VAC4_RANGE);
+    }
+    VAC4Options second{1,0,0,0};
+    CHECK(openFixture(".build/seek-dual",&second));
+    rejectSelection(".build/seek-dual",{2,0,0,0},VAC4_RANGE);
+    rejectSelection(".build/object-options-0",{2,12,0,0},VAC4_RANGE);
+    rejectSelection(".build/object-options-0",{0,0,0,0},VAC4_UNSUPPORTED);
+}

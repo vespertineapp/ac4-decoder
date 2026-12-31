@@ -5,6 +5,7 @@ VAC4Status status(Error error) {
     switch (error) {
         case Error::truncated: return VAC4_TRUNCATED;
         case Error::malformed: return VAC4_MALFORMED;
+        case Error::range: return VAC4_RANGE;
         case Error::limit: return VAC4_LIMIT;
         case Error::unsupported: return VAC4_UNSUPPORTED;
         case Error::crc: return VAC4_CRC;
@@ -23,7 +24,7 @@ extern "C" const char* vac4_status_message(VAC4Status value) {
         case VAC4_OK: return "Success.";
         case VAC4_END: return "End of audio.";
         case VAC4_INVALID: return "Invalid argument or option combination.";
-        case VAC4_RANGE: return "The sample position is past the end.";
+        case VAC4_RANGE: return "Sample position or presentation selection out of range.";
         case VAC4_LIMIT: return "Input, output or requested work exceeds a decoder limit.";
         case VAC4_TABLES: return "Missing or invalid tables. Generate them with python3 tools/books.py --fetch.";
         case VAC4_TRUNCATED: return "A frame or file ends before its declared length.";

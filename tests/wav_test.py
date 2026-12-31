@@ -59,3 +59,5 @@ with TemporaryDirectory(dir='.') as folder:
         dest=root/(layout+'.wav')
         run('render',obj,dest,'--layout',layout,'--count','32','--fade','linear-power')
         wave(dest,width,32)
+    assert 'range' in run('decode',mono,root/'missing.wav','--id','7',status=1).lower()
+    assert 'range' in run('render',obj,root/'missing.wav','--layout','7.1.4','--id','7',status=1).lower()

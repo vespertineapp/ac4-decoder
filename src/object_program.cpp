@@ -15,13 +15,17 @@ std::vector<float> ObjectProgram::decode(Bytes raw) {
     return decodeParsed(raw,parse(raw,previous?&*previous:nullptr));
 }
 std::vector<ObjectChoice> ObjectProgram::choose(Bytes raw,const Frame& f) {
+    bool present=!requestId;
     const Presentation* selected=nullptr;
     for (const auto& p:f.presentations) {
-        if (!p.enabled || (requestId && p.id!=requestId)) continue;
+        if (requestId && p.id!=requestId) continue;
+        present=true;
+        if (!p.enabled) continue;
         if (std::find(p.groups.begin(),p.groups.end(),group)==p.groups.end()) continue;
         require(!selected || (!requestId && !p.alternative && !selected->alternative),Error::unsupported);
         selected=&p;
     }
+    require(present,Error::range);
     require(selected,Error::unsupported);
     require(!previous || selected->alternative==targets.has_value(),Error::unsupported);
     if (!selected->alternative) {

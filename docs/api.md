@@ -55,6 +55,16 @@ audio. Fractional transmissions use the first fragment’s TOC. Assembly,
 payload and metadata checks, and changes in later frames can still fail
 during preparation or decoding.
 
+To enumerate a valid source, start at index zero and increment the index
+even when a presentation is unsupported. Both opens return `VAC4_RANGE`
+at the first index beyond the TOC, including zero for an empty TOC.
+An existing disabled presentation or incompatible render returns
+`VAC4_UNSUPPORTED`. Handle input errors separately.
+
+The C options take an index only. The CLI also accepts `--id`. A missing
+ID maps to `VAC4_RANGE`. An ID with only disabled matches or multiple
+enabled matches is unsupported. An ID is a label and need not be contiguous.
+
 Combine flags with bitwise OR.
 
 | Flag | Effect |
@@ -133,7 +143,7 @@ text. Branch on the enum. The wording may change.
 | VAC4Status | Meaning |
 |---|---|
 | `VAC4_OK`, `VAC4_END` | Success or exhausted source |
-| `VAC4_INVALID`, `VAC4_RANGE`, `VAC4_LIMIT` | Bad argument, position past end, or bounded resource exceeded |
+| `VAC4_INVALID`, `VAC4_RANGE`, `VAC4_LIMIT` | Bad argument, position or presentation out of range, or bounded resource exceeded |
 | `VAC4_TABLES` | Local numeric data missing or unreadable |
 | `VAC4_TRUNCATED`, `VAC4_MALFORMED`, `VAC4_UNSUPPORTED` | Short input, inconsistent syntax, or unsupported selection |
 | `VAC4_CRC`, `VAC4_SYNC`, `VAC4_CONTAINER` | Checksum, sync word, or container failure |

@@ -3,6 +3,7 @@
 #include "movie.hpp"
 #include "bits.hpp"
 #include "payload.hpp"
+#include "toc.hpp"
 #include <cmath>
 #include <limits>
 
@@ -157,24 +158,14 @@ unsigned Music::resolve(const Frame& f) const {
         (!requestedIndex || !*requestedIndex) &&
         (!requestedId || requestedId==f.presentations.front().id))
         throw Error::stereoDescription;
-    if (requestedIndex) {
-        require(*requestedIndex<f.presentations.size(),Error::unsupported);
-        return *requestedIndex;
-    }
-    if (!requestedId) {
+    if (!requestedId && !requestedIndex) {
         require(f.presentations.size()==1,Error::unsupported);
         return 0;
     }
-    std::optional<unsigned> found;
-    for (unsigned i=0;i<f.presentations.size();++i) {
-        const auto& p=f.presentations[i];
-        if (p.id==requestedId && p.enabled) {
-            require(!found,Error::unsupported);
-            found=i;
-        }
-    }
-    require(found.has_value(),Error::unsupported);
-    return *found;
+    if (stereoDescription)
+        require(f.presentations.size()==1 && f.presentations.front().id==requestedId,
+                Error::stereoDescription);
+    return presentationIndex(f,requestedIndex,requestedId);
 }
 std::vector<float> Music::decode(Bytes raw) {
     return decodeParsed(raw,parse(raw,previous?&*previous:nullptr));

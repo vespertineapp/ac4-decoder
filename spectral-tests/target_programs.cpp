@@ -68,7 +68,7 @@ TEST(alternative_object_damage) {
         rejects([&]{valid.selectId(0);});
         auto bad=initial;
         bad.selectId(p.id.value_or(0)+1);
-        rejects([&]{bad.decode(raw);},Error::unsupported);
+        rejects([&]{bad.decode(raw);},Error::range);
         CHECK(valid.targetPlan() && valid.targetPlan()->targets.size()==3);
         CHECK(valid.targetPlan()->name==Data{65});
         for (unsigned i=0;i<raw.size();++i) rejects([&]{auto m=initial;m.decode(raw.first(i));});
