@@ -1,0 +1,14 @@
+.build/
+.swiftpm/
+build*/
+.DS_Store
+__pycache__/
+*.pcm
+*.f32
+*.wav
+*.ac4
+*.mp4
+*.ts
+*.pdf
+*.zip
+*.dSYM/

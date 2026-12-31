@@ -1,0 +1,99 @@
+#ifndef VESPERTINE_AC4_H
+#define VESPERTINE_AC4_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct VAC4Decoder VAC4Decoder;
+
+typedef enum {
+    VAC4_OK = 0, VAC4_END, VAC4_INVALID, VAC4_RANGE, VAC4_LIMIT,
+    VAC4_TABLES, VAC4_TRUNCATED, VAC4_MALFORMED, VAC4_UNSUPPORTED,
+    VAC4_CRC, VAC4_SYNC, VAC4_CONTAINER, VAC4_MEMORY, VAC4_INTERNAL,
+    VAC4_IO, VAC4_NOT_READY
+} VAC4Status;
+
+typedef enum {
+    VAC4_UNKNOWN = 0, VAC4_LEFT, VAC4_RIGHT, VAC4_CENTER, VAC4_LFE,
+    VAC4_SIDE_LEFT, VAC4_SIDE_RIGHT, VAC4_BACK_LEFT, VAC4_BACK_RIGHT,
+    VAC4_TOP_FRONT_LEFT, VAC4_TOP_FRONT_RIGHT, VAC4_TOP_SIDE_LEFT, VAC4_TOP_SIDE_RIGHT,
+    VAC4_TOP_BACK_LEFT, VAC4_TOP_BACK_RIGHT, VAC4_WIDE_LEFT, VAC4_WIDE_RIGHT,
+    VAC4_LFE2, VAC4_SCREEN_LEFT, VAC4_SCREEN_RIGHT, VAC4_TOP_CENTER,
+    VAC4_TOP_FRONT_CENTER, VAC4_TOP_BACK_CENTER, VAC4_BOTTOM_FRONT_LEFT,
+    VAC4_BOTTOM_FRONT_RIGHT, VAC4_BOTTOM_FRONT_CENTER, VAC4_BACK_CENTER
+} VAC4Speaker;
+
+enum { VAC4_REPAIR_SYNC = 1, VAC4_DSI_STEREO = 2 };
+typedef struct {
+    uint32_t presentation_index; /* zero-based TOC index, zero for DSI stereo */
+    uint32_t render_channels;    /* 0 for channels, 6/12/16 for object presentations */
+    uint32_t flags;              /* optional MP4 flags above */
+    uint64_t max_pcm_bytes;      /* optional total output limit, zero disables it */
+} VAC4Options;
+
+typedef struct {
+    uint64_t frames; /* one sample per channel */
+    uint32_t sample_rate;
+    uint32_t channels;
+} VAC4Info;
+
+/* Worker I/O. Return exactly count bytes or fail. The address space
+   may be a file or a logical, depacketized transport payload. For raw
+   sync frames leave sample_count and sample_at zero. For a demuxed
+   MP4 supply both. Return 1 and the absolute offset and size of each
+   raw AC-4 payload (without sync wrapper), in decoding order. The
+   caller owns edits on this path. Optional dac4 is the box body.
+   The context and stable byte source must live until close. The
+   callbacks are synchronous and must not reenter this handle. */
+typedef struct {
+    void *context;
+    uint64_t size;
+    size_t (*read_at)(void *context, uint64_t offset, uint8_t *dst, size_t count);
+    uint32_t sample_count;
+    int (*sample_at)(void *context, uint32_t index, uint64_t *offset, uint32_t *size);
+    const uint8_t *dac4;
+    size_t dac4_bytes;
+} VAC4Reader;
+
+VAC4Status vac4_open_reader(const VAC4Reader *reader, const char *tables,
+                            const VAC4Options *options, VAC4Decoder **out);
+/* Worker only. The memory convenience entry copies compressed input
+   during open. Supports raw and MP4 including edits. Both entries
+   index headers without synthesizing PCM. Payload errors can surface
+   at prepare/decode time. NULL options selects zero defaults.
+   On failure *out is NULL. Close once, off the audio thread. */
+VAC4Status vac4_open(const uint8_t *input, size_t bytes, const char *tables,
+                     const VAC4Options *options, VAC4Decoder **out);
+void vac4_close(VAC4Decoder *decoder);
+
+/* Single consumer per handle. Queries and cursor movement allocate
+   nothing and perform no I/O. */
+VAC4Status vac4_describe(const VAC4Decoder *decoder, VAC4Info *info);
+VAC4Speaker vac4_speaker(const VAC4Decoder *decoder, uint32_t column);
+/* Worker only. Fill a bounded window of 1..65536 sample frames at
+   the cursor without advancing it. At EOF returns END. */
+VAC4Status vac4_prepare(VAC4Decoder *decoder, uint32_t frames);
+/* Realtime transfer only. Never invokes a reader or allocates.
+   NOT_READY zeroes output without moving the cursor if the requested
+   interval has not been prepared. Serialize access to this handle. */
+VAC4Status vac4_read_ready(VAC4Decoder *decoder, float *output,
+                           size_t capacity, size_t *frames_read);
+/* Worker convenience read. May refill, perform I/O and decode.
+   Interleaved float, nominal full scale 1. Unclipped. Capacity counts
+   floats, must hold whole frames, 1..2^24 floats. A short final read
+   returns OK and zeroes the unused tail. At EOF returns END and zeros. */
+VAC4Status vac4_decode_block(VAC4Decoder *decoder, float *output,
+                             size_t capacity, size_t *frames_read);
+/* Positions count frames. Seeking to the end is valid. An invalid
+   position leaves the cursor unchanged. Reset seeks to zero. */
+VAC4Status vac4_seek(VAC4Decoder *decoder, uint64_t position);
+VAC4Status vac4_reset(VAC4Decoder *decoder);
+
+#ifdef __cplusplus
+}
+#endif
+#endif
