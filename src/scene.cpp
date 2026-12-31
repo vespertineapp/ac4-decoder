@@ -43,8 +43,8 @@ std::span<const Anchor> renderOrder(unsigned width) noexcept {
     if (width==16) return wide;
     return {};
 }
-Scene::Scene(unsigned count,Bytes matrices,unsigned d,std::optional<unsigned> index,Screen target)
-    :screen(target),n(count),delay(d),trim(index) {
+Scene::Scene(unsigned count,Bytes matrices,unsigned d,std::optional<unsigned> index,Screen target,Fade law)
+    :fade(law),screen(target),n(count),delay(d),trim(index) {
     require(!renderOrder(n).empty() && d<=8192 && (!index || *index<9));
     require(screen.x>=0 && screen.x<=1 && screen.z>=-1 && screen.z<=1 &&
             screen.width>=0 && screen.width<=1 && screen.height>=0 && screen.height<=1);
@@ -373,7 +373,8 @@ std::vector<float> Scene::render(const ObjectAudio& a,ObjectBalance coefficients
             phase=0;
             // TS 103 448 5.5.3 updates every speaker before the
             // first sample, with ramp_duration + 1 increments.
-            duration=pending.front().ramp+1;
+            const auto samples=pending.front().ramp;
+            duration=fade==Fade::linearPower?std::max(1u,samples):samples+1;
             from=current;
             goal=std::move(pending.front().gains);
             pending.pop_front();
@@ -383,7 +384,14 @@ std::vector<float> Scene::render(const ObjectAudio& a,ObjectBalance coefficients
             auto& v=current[i];
             if (duration) {
                 const double f=double(phase+1)/duration;
-                for (unsigned j=0;j<n;++j) v[j]=std::lerp(from[i][j],goal[i][j],f);
+                for (unsigned j=0;j<n;++j) {
+                    const auto a=from[i][j],b=goal[i][j];
+                    // An ISF projection can be signed. Preserve polarity
+                    // and take a continuous amplitude path across zero.
+                    if (fade==Fade::linearPower && a*b>=0)
+                        v[j]=std::copysign(std::sqrt(std::lerp(a*a,b*b,f)),a?a:b);
+                    else v[j]=std::lerp(a,b,f);
+                }
             }
             double value=a.samples[k*count+i];
             for (unsigned j=0;j<n;++j) sum[j]+=v[j]*value;

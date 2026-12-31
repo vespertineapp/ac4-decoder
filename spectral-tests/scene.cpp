@@ -219,3 +219,20 @@ TEST(renderer_target_screen_and_snap) {
     CHECK(v[2]==1 && power(v)==1);
     rejects([&]{Scene(6,{},0,{},Screen{.5,0,-1,1});});
 }
+
+TEST(power_interpolates_squared_gain_and_honors_duration) {
+    auto a=point(9);
+    auto move=a.metadata.blocks[0];
+    move.time={1,4};
+    move.objects[0].x=1;
+    a.metadata.blocks.push_back(move);
+    move.time={5,2};
+    move.objects[0].active=false;
+    a.metadata.blocks.push_back(move);
+    auto y=Scene(12,{},0,{}, {},Fade::linearPower).render(a);
+    for (unsigned i=0;i<=4;++i) {
+        CHECK(std::abs(y[12*i]-std::sqrt(1.-i/4.))<1e-6);
+        CHECK(std::abs(y[12*i+1]-std::sqrt(i/4.))<1e-6);
+    }
+    CHECK(std::abs(y[61]-std::sqrt(.5))<1e-6 && y[73]==0);
+}

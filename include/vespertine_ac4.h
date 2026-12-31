@@ -27,11 +27,11 @@ typedef enum {
     VAC4_BOTTOM_FRONT_RIGHT, VAC4_BOTTOM_FRONT_CENTER, VAC4_BACK_CENTER
 } VAC4Speaker;
 
-enum { VAC4_REPAIR_SYNC = 1, VAC4_DSI_STEREO = 2 };
+enum { VAC4_REPAIR_SYNC = 1, VAC4_DSI_STEREO = 2, VAC4_LINEAR_POWER = 4 };
 typedef struct {
     uint32_t presentation_index; /* zero-based TOC index, zero for DSI stereo */
     uint32_t render_channels;    /* 0 for channels, 6/12/16 for object presentations */
-    uint32_t flags;              /* optional MP4 flags above */
+    uint32_t flags;              /* optional flags above, LINEAR_POWER requires a render */
     uint64_t max_pcm_bytes;      /* optional total output limit, zero disables it */
 } VAC4Options;
 

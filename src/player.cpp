@@ -70,6 +70,7 @@ Timeline::Decoder selection(const char* directory,const VAC4Options& opt) {
                               load("oamd",OamdTables::packSize),load("isf",IsfPlan::packSize),
                               0,opt.render_channels);
         objects.selectPresentationIndex(opt.presentation_index);
+        if (opt.flags&VAC4_LINEAR_POWER) objects.useLinearPower();
         return objects;
     }
     Music music(books,qmf,aspx,acpl);
@@ -113,7 +114,8 @@ VAC4Status openSource(const VAC4Reader* reader,const uint8_t* input,size_t bytes
                    bool(reader->dac4_bytes)!=bool(reader->dac4))) return VAC4_INVALID;
     if (reader && (reader->sample_count>1400000 || reader->dac4_bytes>65536)) return VAC4_LIMIT;
     const auto opt=options?*options:VAC4Options{};
-    if ((opt.flags&~(VAC4_REPAIR_SYNC|VAC4_DSI_STEREO)) ||
+    if ((opt.flags&~(VAC4_REPAIR_SYNC|VAC4_DSI_STEREO|VAC4_LINEAR_POWER)) ||
+        ((opt.flags&VAC4_LINEAR_POWER) && !opt.render_channels) ||
         (opt.render_channels && renderOrder(opt.render_channels).empty()) ||
         ((opt.flags&VAC4_DSI_STEREO) && (opt.presentation_index || opt.render_channels))) return VAC4_INVALID;
     bool loading=true;

@@ -1,0 +1,5 @@
+channels	fade	first_in	last_out	unity_dB	stationary_lfe_ratio
+12	linear-gain	15360	16383	-11.765196	0.50000000
+12	linear-power	15360	16382	-121.431220	0.50000000
+16	linear-gain	15360	16383	-11.765196	0.50000000
+16	linear-power	15360	16382	-121.431220	0.50000000

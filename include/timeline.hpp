@@ -37,6 +37,7 @@ class ObjectProgram {
     double ajocBoost{};
     ObjectBalance balance;
     ObjectOptions options;
+    Fade fade=Fade::linearGain;
     std::deque<std::vector<double>> audioGains;
     void elementGains(Bytes,const Frame&,const Group&);
     struct ChannelControls {
@@ -66,6 +67,10 @@ public:
     // Full presentations only. The caller supplies the synchronized set.
     std::vector<float> decodeJoined(std::span<const Bytes> frames);
     void configure(ObjectOptions opt);
+    void useLinearPower() {
+        if (previous) throw Error::malformed;
+        fade=Fade::linearPower;
+    }
     void selectCore() {
         if (previous || reduced) throw Error::malformed;
         coded.front().selectCore();

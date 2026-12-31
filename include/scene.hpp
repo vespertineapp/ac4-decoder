@@ -20,7 +20,9 @@ struct ObjectBalance {
 struct Screen {
     double x=.5,z=0,width=1,height=1;
 };
+enum class Fade { linearGain,linearPower };
 class Scene {
+    Fade fade;
     Screen screen;
     using Gains=std::array<double,16>;
     struct Key {
@@ -41,7 +43,7 @@ class Scene {
     Gains route(unsigned,const ObjectProperties&,const ObjectCommon&) const;
 public:
     explicit Scene(unsigned channels,Bytes matrices={},unsigned metadataDelay=0,
-                   std::optional<unsigned> trimIndex={},Screen target={});
+                   std::optional<unsigned> trimIndex={},Screen target={},Fade law=Fade::linearGain);
     std::vector<float> render(const ObjectAudio&,ObjectBalance={});
 };
 }

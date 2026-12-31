@@ -90,7 +90,8 @@ std::vector<float> ObjectProgram::decodeParsed(Bytes raw,Frame f) {
         // Metadata offsets address the returned codec frame. Keep
         // the integer control queue separate from filter impulse lag.
         const auto control=AlignedQmf(f.internalSamples).controlFrames()*f.internalSamples;
-        if (width) for (size_t i=0;i<count;++i) scenes.emplace_back(width,matrices,control);
+        if (width) for (size_t i=0;i<count;++i)
+            scenes.emplace_back(width,matrices,control,std::nullopt,Screen{},fade);
         objects=total;
     }
     require(total==objects && (!width || scenes.size()==count),Error::unsupported);
