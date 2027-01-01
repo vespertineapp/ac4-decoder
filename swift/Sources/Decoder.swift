@@ -26,7 +26,7 @@ public final class Decoder {
         case wideLeft, wideRight, screenLeft, screenRight, topCenter, topFrontCenter, topBackCenter
         case bottomFrontLeft, bottomFrontRight, bottomFrontCenter
 
-        fileprivate init(_ speaker: VAC4Speaker) {
+        init(_ speaker: VAC4Speaker) {
             switch speaker {
             case VAC4_LEFT: self = .left
             case VAC4_RIGHT: self = .right
@@ -109,7 +109,11 @@ public final class Decoder {
         let mask = vac4_active_columns(decoder)
         activeColumnMask = mask
         speakers = (0..<info.channels).map { Speaker(vac4_speaker(decoder, $0)) }
-        activeColumns = (0..<channels).filter { mask & (1 << $0) != 0 }
+        activeColumns = Self.activeIndices(mask: mask, channels: channels)
+    }
+
+    static func activeIndices(mask: UInt32, channels: Int) -> [Int] {
+        (0..<channels).filter { mask & (1 << $0) != 0 }
     }
 
     deinit { vac4_close(handle) }

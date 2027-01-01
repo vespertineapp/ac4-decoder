@@ -11,7 +11,7 @@ let package = Package(
         .target(name: "CAC4", path: ".", sources: ["src"],
                 publicHeadersPath: "include", cxxSettings: [.headerSearchPath("src")]),
         .target(name: "VespertineAC4", dependencies: ["CAC4"], path: "swift/Sources"),
-        .testTarget(name: "AC4Tests", dependencies: ["VespertineAC4"], path: "swift/Tests")
+        .testTarget(name: "AC4Tests", dependencies: ["VespertineAC4", "CAC4"], path: "swift/Tests")
     ],
     cxxLanguageStandard: .cxx20
 )

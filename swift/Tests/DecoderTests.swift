@@ -38,6 +38,33 @@ final class DecoderTests: XCTestCase {
         }
     }
 
+    func testNativePresenceFlags() throws {
+        guard let path = ProcessInfo.processInfo.environment["AC4_FIXTURES"] else {
+            throw XCTSkip("Set AC4_FIXTURES to the CTest .build directory.")
+        }
+        let dir = URL(fileURLWithPath: path)
+        for flags in 0..<16 {
+            let data = try Data(contentsOf: dir.appendingPathComponent("carrier-\(flags)"))
+            let decoder = try Decoder(data: data, tables: dir)
+            let mode = flags == 7 ? 12 : 11 + flags % 4
+            var order: [Decoder.Speaker] = mode >= 13 ? [.screenLeft, .screenRight] : [.left, .right]
+            order += [.center, .sideLeft, .sideRight, .topFrontLeft, .topFrontRight,
+                      .backLeft, .backRight, .topBackLeft, .topBackRight]
+            if mode >= 13 { order += [.left, .right] }
+            if mode.isMultiple(of: 2) { order.append(.lfe) }
+            var omitted = Set<Decoder.Speaker>()
+            if flags & 8 == 0 { omitted.formUnion([.backLeft, .backRight]) }
+            if flags & 4 == 0 { omitted.insert(.center) }
+            if flags & 2 == 0 { omitted.formUnion([.topBackLeft, .topBackRight]) }
+            if flags & 1 == 0 { omitted.formUnion([.topFrontLeft, .topFrontRight]) }
+            let active = order.indices.filter { !omitted.contains(order[$0]) }
+            XCTAssertEqual(decoder.channels, order.count, "carrier-\(flags)")
+            XCTAssertEqual(decoder.speakers, order, "carrier-\(flags)")
+            XCTAssertEqual(decoder.activeColumns, active, "carrier-\(flags)")
+            XCTAssertEqual(decoder.activeColumnMask, active.reduce(UInt32(0)) { $0 | (1 << $1) })
+        }
+    }
+
     func testGeneratedSeek() throws {
         guard let path = ProcessInfo.processInfo.environment["AC4_FIXTURES"] else {
             throw XCTSkip("Set AC4_FIXTURES to the CTest .build directory.")
