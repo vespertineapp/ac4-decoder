@@ -1,4 +1,4 @@
-"""Generate two sync streams and compare two release libac4.a builds. Run at repo root."""
+"""Generate sync streams and compare two release libac4.a builds. Run at repo root."""
 import argparse
 import hashlib
 import math
@@ -41,10 +41,14 @@ def build(directory, label, archive):
     return exe
 
 
-def measure(exe, path, cuts):
+def measure(exe, path, cuts, verbose):
     pcm = path.with_suffix("." + exe.name)
     result = subprocess.run([exe, path, pcm, str(cuts)], check=True, text=True, stdout=subprocess.PIPE)
     rows = [line.split() for line in result.stdout.splitlines()]
+    if verbose:
+        print("build mode position ms reads units settling")
+        for row in rows:
+            print(exe.name, *row)
     for mode in ("exact", "fast"):
         selected = [row for row in rows if row[0] == mode]
         times = sorted(float(row[2]) for row in selected)
@@ -63,19 +67,25 @@ def main():
     parser.add_argument("before", type=Path)
     parser.add_argument("after", type=Path)
     parser.add_argument("--cuts", type=int, default=20)
-    parser.add_argument("--short", action="store_true", help="smoke test with 120 units per stream")
+    parser.add_argument("--verbose", action="store_true", help="print each timed cut")
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("--short", action="store_true", help="smoke test with 120 units per stream")
+    inputs.add_argument("--hours", action="store_true", help="three hours at 25 fps with controlled splices")
     args = parser.parse_args()
     if not 1 <= args.cuts <= (24 if args.short else 100):
         parser.error("invalid cut count")
-    with TemporaryDirectory(dir=".") as tmp:
+    streams = [("mono-2997", 17982, lambda seq, i: mono(seq, 3)), ("surround-25", 4500, surround)]
+    if args.hours:
+        # Same counter resets as long_stream.py, without trailing fill.
+        streams = [("spliced-25", 270000, lambda seq, i: mono(i % 1000, 2))]
+    with TemporaryDirectory(dir=".", prefix="build-seek-") as tmp:
         work = Path(tmp).resolve()
         before, after = [build(work, label, getattr(args, label)) for label in ("before", "after")]
-        for name, count, writer in [("mono-2997", 17982, lambda seq, i: mono(seq, 3)),
-                                    ("surround-25", 4500, surround)]:
+        for name, count, writer in streams:
             path = work / (name + ".ac4")
             generate(path, 120 if args.short else count, writer)
-            old, schedule = measure(before, path, args.cuts)
-            new, check = measure(after, path, args.cuts)
+            old, schedule = measure(before, path, args.cuts, args.verbose)
+            new, check = measure(after, path, args.cuts, args.verbose)
             if old != new or schedule != check:
                 raise ValueError("PCM or replay schedule changed")
             print("Matched exact and preview bytes, positions, reads, unit and settling counts.",

@@ -410,8 +410,10 @@ explicit leading and trailing cuts inside it. Preserve integer phase,
 transform overlap, queued controls, panner and filter histories by
 replaying from the beginning or restoring a complete decoder checkpoint.
 A marked sync point alone does not reproduce an arbitrary accumulated
-filter history exactly. Keep one additional checkpoint every 16 units,
-replacing the last, and continue from the current block when possible.
+filter history exactly. During sequential in-memory playback, refresh
+the rolling checkpoint every 16 units. A jump uses the [requested
+unit](#discarded-output-and-exact-replay) instead. Continue from the
+current block when possible.
 Expose the additional replay count. This favors exact output over bounded
 cold-seek latency. Return only the declared media interval, with zero fill
 in the unused part of a caller block. No invented tail or implicit trim.
@@ -1638,8 +1640,9 @@ and synthesis errors are checked at their point of use.
 
 An independent frame permits fresh syntax, but the overlap, filter
 and recursive gain states preceding it can still affect exact PCM.
-Keep a complete snapshot before an independent frame on the reader
-path. For an earlier position use the closest available exact state
+During sequential reader playback, keep a complete snapshot before
+an independent frame. During a jump, save the requested unit instead.
+For an earlier position use the closest available exact state
 or restart at an independent counter-zero source splice (I 6.2.19)
 or the first packet. This can take linear time. Neither guessed
 preroll nor a zeroed ordinary random-access frame is sample-exact in
@@ -1938,10 +1941,25 @@ work cursor on any exception. Only completed snapshots retain a valid
 preceding unit. This is local error handling and leaves the public C
 seek path unchanged.
 
-The object replay test uses the same direct and coded groups as the
-native fixture at rate index 2. I table 83 gives 2,048 internal samples
+The object replay test moves the native fixture’s direct and coded
+groups to rate index 2. I table 83 gives 2,048 internal samples
 in both cases. Include the single frame-rate factor flag for index 2
-(I §4.2.3.4 table 7, p. 30 and II §6.2.1.3, p. 115). Check the converted speaker output
-during a cold jump, at a learned boundary without I/O after a preview,
-and on the following unit. A stored snapshot must contain the actual
-converted PCM and the input history of the filter.
+(I §4.2.3.4 table 7, p. 30 and II §6.2.1.3, p. 115). Check the
+converted speaker output during a cold jump, at a learned boundary
+without I/O after a preview, and on the following unit. A snapshot
+must retain the converted PCM and the input history of the filter.
+
+### Cold seek comparison
+
+Use a fresh public reader per position with no optional points.
+Measure the worker call through the ready copy. Comparing only
+`vac4_seek` would miss the exact replay. A separate sequential pass
+checks each exact interval. The comparison requires identical float
+bytes between builds in both modes, including signed zeros, and
+unchanged callback counts and settling lengths. The synthetic 5.1
+writer reuses the channel fixture and the index 2 flag above. Clear
+both the global and audio independence flags between sync points.
+Use the nonzero counter wrap on the continuous tests, and independent
+counter zero at each deliberate reset in the three-hour test. This
+separates the cost of long histories from the cost of a large index.
+See the [measurement procedure](measurements.md#cold-seeks-on-generated-streams).

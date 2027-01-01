@@ -14,8 +14,15 @@ conformance certificate.
 | Syntax | Up to 16,777,215 bytes per raw unit, 512 presentations or groups, 4,096 substreams and 16,384 routing entries. Nested structures have additional bounds. |
 | MP4 | One local clear AC-4 track, conventional or fragmented, up to one million track samples. Conventional tracks support 4-, 8- and 16-bit compact sizes. Whole-file callbacks accept up to 64 MiB per `moov` or `moof` body and 256 MiB across these bodies, independent of media size. No encrypted samples, external data references, composition offsets, speed changes or general track assembly. |
 | MPEG-TS | Stable captures up to 64 GiB, using a 256 KiB read buffer. Select a PID or a programme with optional language from 188-, 192- or 204-byte packets. At most 16,384 service rows, 65,536 language entries and 256 MiB or one million sync frames of selected audio. No clock recovery, decryption, parity repair or live capture. |
-| Playback | A finite, stable, seekable input. One selected output format per handle. The worker can allocate and perform I/O. Up to eight optional exact snapshots per handle. Memory per snapshot depends on the stream. No deadline guarantee. |
+| Playback | A finite, stable, seekable input. One selected output format per handle. The worker can allocate and perform I/O. One rolling checkpoint and up to eight optional exact snapshots per handle. Memory per snapshot depends on the stream. At most 43,752 bytes for the additional sync and splice lookup on a reader with 32-bit indices. No deadline guarantee. |
 | WAV | Little-endian float32. Frame count is bounded by the RIFF size field. Wider speaker maps may need separate layout information. No RF64 or device output. |
+
+All handles in one process share at most three immutable conversion
+banks. Their coefficients occupy 2,131,968 bytes if all three are
+used (256 doubles for each of 15 + 25 + 1,001 phases). Each active
+converter keeps 256 input floats per channel in its own state. The
+number of snapshots is bounded independently of playback length.
+The packet index still grows with the number of units.
 
 ## What can change the result
 
