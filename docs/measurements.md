@@ -445,6 +445,14 @@ running Apple Clang 21 release builds. The continuous tests compare
 | 29.97 fps mono | Preview | 17.07 / 4.01 | 25.83 / 5.92 | 29.93 / 6.27 |
 | 25 fps 5.1 | Exact | 5,783.02 / 1,782.45 | 15,543.12 / 4,089.43 | 64,041.11 / 4,177.22 |
 | 25 fps 5.1 | Preview | 61.54 / 28.67 | 88.82 / 56.24 | 112.03 / 59.86 |
+| Three-hour mono, spliced | Exact | 762.57 / 131.49 | 1,391.38 / 257.72 | 1,445.01 / 297.64 |
+| Three-hour mono, spliced | Preview | 9.86 / 10.72 | 24.74 / 14.15 | 40.38 / 23.72 |
+
+The three-hour comparison used `c42e8b6` and `c23c231` while other
+builds and tests ran. Its preview median **rose by 0.86 ms**. Each
+preview settled for exactly eight units and needed 11 or 12 reads.
+The p95 and maximum fell. These timings do not guarantee faster
+preview on every file.
 
 The unusually long 64-second call is included. Other work on the
 host slowed at the same time. How much scheduling contributed is
@@ -481,7 +489,8 @@ point was available to the timed exact calls.
 - **Three-hour mono** has 270,000 units at 25 fps. It repeats the
   controlled resets of `long_stream.py` every 1,000 units, omitting
   the trailing fill. This exercises a large packet index with a known
-  upper bound on replay. It cannot predict the cost of an exact jump
+  upper bound on replay. Exact calls read 101–1,000 units.
+  It cannot predict the cost of an exact jump
   in a three-hour stream without splices. Input SHA-256
   `0c93d20bad83bf3dde64741c7b0107339b3cc5108004e7d4b568ce71dc9181ee`.
 
