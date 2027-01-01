@@ -108,6 +108,38 @@ multiplying by a guessed packet length.
 The [latency measurements](measurements.md#seek-latency-and-error) include
 a real recording with a persistent difference after long pre-roll.
 
+## Video timestamps
+
+For an application that timestamps the midpoint of the composition
+buffer as recommended by ETSI TS 103 190-1 §6.2.18, schedule the PCM
+at that point for the timestamp. On an unedited 25 fps dry channel
+stream with 48 kHz output, the point lands **2,310.9375 output samples**
+after the nominal start of that packet in the output. Start its PCM
+48.145 ms before the timestamp, or buffer video by the equivalent
+interval. A common start time for the packet timestamp and its
+untrimmed PCM would play the sound late.
+
+For one base-rate audio frame per packet on the dry 48 kHz path, N
+is the internal frame length, D is table 188's PCM delay and P/Q is
+the output/input ratio. Let C be 128 for conversion and zero for
+bypass. The offset from the packet's integer output boundary is
+
+    ((N/2 + D + 384 + 577 + C) × P + (phase × N × P) mod Q) / Q
+
+At 30,000/1,001 fps this is 2,036.409375 output samples at phase
+zero, plus 0.6, 0.2, 0.8 or 0.4 at phases 1–4 respectively. Keep
+fractional time when mapping to video. The same offset does not
+apply to high sampling frequencies, grouped units or separately
+timed object controls.
+
+Stageweft returns the requested media interval. Its transport
+extractor does not deliver timestamps. Check the application's
+timestamp convention and any prior compensation, including MP4
+edits, before applying an offset. A raw stream alone cannot establish
+the encoder's origin. The 97.5-sample difference in a decoder
+comparison is unsuitable as a trim. See the [timing derivation](PROVENANCE.md#video-timestamps-and-the-converter)
+and [measured peaks](measurements.md#converter-response-and-delay).
+
 ## Swift
 
 Use the `Stageweft` product on one serial worker. `Decoder.Source`

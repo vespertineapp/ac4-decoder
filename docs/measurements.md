@@ -191,6 +191,64 @@ build/response < pairs.in
 12 2 0 "local-12.f32" "reference-12.f32"
 ```
 
+## Converter response and delay
+
+The 25 fps output preserves the amplitude of a 22,125 Hz tone to
+0.000012 dB in this test. The [earlier comparison](#one-response-across-programmes)
+found a 1.73 dB difference there. The measured converter is flatter at
+that frequency. Neither that difference nor the 97.5-sample relative
+lag establishes absolute sync or another decoder's filter. The paired
+measurement covers 25 fps and one native control. **There is no paired
+29.97 fps result.** At that rate 22,125 Hz already lies in this
+converter's transition band.
+
+At 48 kHz output there are three nonidentity ratios. These measurements
+cover every phase, with an 8,192-point frequency grid per phase. The
+passband extends to 92% of the smaller Nyquist frequency. Ripple is
+peak to peak. The phase and group delay columns give the largest
+absolute deviations from a delay of 128 input samples in that band.
+
+| Output/input | Input Hz | Passband edge Hz | Ripple dB | Phase error rad | Delay error, input samples | Gain at 22,125 Hz, dB |
+|---|---:|---:|---:|---:|---:|---:|
+| 15/16 | 51,200 | 22,080 | 0.00004484 | 1.19 × 10⁻⁷ | 0.0000143 | −0.000011 |
+| 25/24 | 46,080 | 21,196.8 | 0.00004648 | 2.94 × 10⁻⁷ | 0.0000395 | −6.252 |
+| 1,001/960 | 46,033.966 | 21,175.6 | 0.00004668 | 2.98 × 10⁻⁷ | 0.0000398 | −7.073 |
+
+For 15/16 the highest response from 24,000 to 25,600 Hz, sampled
+every 6.25 Hz, was **−111.19 dB**. For the two upward conversions
+there is no input band beyond the output Nyquist frequency.
+The combined power in images and other noncarrier lines for a
+passband tone peaked at −132.66 dBc for 25/24 and −132.67 dBc for
+1,001/960. For 15/16 it peaked at −137.32 dBc. These are grid
+measurements of the float impulse response, with no claim about
+extrema between bins or artifacts from other stages.
+
+| Frame rate | Converter delay in output samples | Composition midpoint in output samples at phase zero | Measured peak |
+|---|---:|---:|---:|
+| 25 | 120 | 2,310.9375 | 2,311 |
+| 30,000/1,001 | 133.4667 | 2,036.409375 | 2,036 |
+| 30 | 133.3333 | 2,034.375 | 2,034 |
+| 23.4375 | 0 | 2,337 | 2,337 |
+
+The midpoint is the timestamp reference recommended in Part I §6.2.18.
+The [impulse check](../spectral-tests/resample.cpp) placed it within
+half a sample of prediction on all 70 rate and starting phase combinations
+on the dry 48 kHz path. See [video timestamps](integration.md#video-timestamps)
+before scheduling PCM. The native path copies samples unchanged.
+The filter shape, delay and media trims are unchanged.
+
+Run the following at the project root after a release build. The
+[response probe](../tools/clock.cpp) works without numeric data.
+The midpoint check runs in the synthesis suite with the ETSI data.
+
+```sh
+c++ -std=c++20 -O2 -Iinclude tools/clock.cpp build/libac4.a -o build/clock
+build/clock
+ctest --test-dir build -R synthesis -V
+```
+
+[Derivation and measurement method](PROVENANCE.md#video-timestamps-and-the-converter)
+
 ## Surrounds at 25 and 29.97 fps
 
 The evidence points to the two encodes and the phase of the decorrelated

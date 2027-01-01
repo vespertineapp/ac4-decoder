@@ -1860,3 +1860,70 @@ The fractional in-memory splice test replayed the old source before
 this change. Both compare the requested bytes with continuous playback.
 The sparse preview test spans a page boundary, a splice and a settling
 request larger than the source.
+
+### Video timestamps and the converter
+
+Checked rendered pages of [I V1.4.1](https://www.etsi.org/deliver/etsi_ts/103100_103199/10319001/01.04.01_60/ts_10319001v010401p.pdf)
+(pp. 74, 191–192, 268, 272) and
+[II V1.3.1](https://www.etsi.org/deliver/etsi_ts/103100_103199/10319002/01.03.01_60/ts_10319002v010301p.pdf)
+(pp. 53, 110, 222, 251). I §4.3.3.2.6 fixes the ratios and §6.2.15
+recommends high-quality anti-alias filtering. II §§4.8.8 and 5.11
+require the rate and the counter-dependent output schedule. Neither
+edition specifies a converter group delay, phase filter, passband
+edge, ripple tolerance or stopband floor.
+
+I §6.2.18 leaves timestamp signaling to the application and recommends
+a reference at N/2 in the composition buffer. I §5.5.3 passes the
+earliest N samples from that buffer to alignment. For a single
+base-rate frame on the ordinary dry path, start an impulse at N/2.
+Add the signal delay from §5.6.2 table 188, the six 64-sample slots of
+§5.7.1, the [577-sample bank peak](#analysis-alignment-and-synthesis)
+and the converter's 128 internal samples (zero on bypass). The control
+delay in frames holds metadata for the corresponding audio. Adding it
+to the waveform again would count part of the delay twice.
+
+Let P/Q be output samples per input sample. For frame phase s, let
+R = (s N P) mod Q. The converter evaluates output i at internal time
+(i Q − R) / P − 128. Thus a point at internal time t before conversion
+appears at (P(t + 128) + R) / Q relative to that frame's integer
+output start. The sign of R follows from flooring the start. Over a
+continuous run, adding each integer start to its remainder restores
+the exact rational clock. II table 47 repeats after five frames, and
+II E.2 table E.1 gives the same elapsed time in media ticks. A
+counter-zero splice inherits the running phase and clears signal
+memory. This implementation discards the old tail at that boundary.
+There is no independent test of seamless switching with overlapping
+old and new signals.
+
+[An impulse test](../spectral-tests/resample.cpp) uses the printed
+alignment rows independently of the bank and tests all 14 indices
+and five starting phases. This measures a timestamp offset within
+untrimmed PCM. It establishes neither the encoder's lookahead nor a
+container's choice of origin. II H.1.4 allows compensation in an edit
+list or upstream. Keep the existing media interval and document the
+[host scheduling rule](integration.md#video-timestamps). No shift or
+response inferred from the recorded pairs enters decoding.
+
+### Measuring the phase filters
+
+[clock.cpp](../tools/clock.cpp) uses one unit impulse per 256 input
+samples in each of 256 residue classes, split into two sets of 128
+channels. The effective support spans ages 0–255 from floor(i Q/P).
+Reading P consecutive settled output times visits every fractional
+phase once because P and Q are coprime. The resulting impulse weights
+include float output rounding. The probe never reads the private taps.
+
+For input frequency ω in radians per sample and fractional position f,
+let H = Σ h[a] exp(−iωa) and M = Σ a h[a] exp(−iωa). The remaining
+phase after removing the nominal delay is arg(H exp(iω(128 − f))).
+Differentiating the phase gives group delay f + Re(M/H) in input
+samples. Use the complex mean across phases for the coherent response.
+Parseval gives the total power in all other lines as the mean squared
+distance from that mean. This includes interpolation images on the
+upward conversions. For downward conversion also measure the largest
+gain of an input at or beyond the output Nyquist frequency.
+
+Use a passband ending at 92% of the smaller Nyquist frequency, the
+reflection of 100% about the local 96% cutoff. This leaves the same
+guard on each side of the cutoff. The thresholds in the probe are
+regression limits for this design. See the [grid results](measurements.md#converter-response-and-delay).
