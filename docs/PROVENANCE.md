@@ -1927,3 +1927,21 @@ Use a passband ending at 92% of the smaller Nyquist frequency, the
 reflection of 100% about the local 96% cutoff. This leaves the same
 guard on each side of the cutoff. The thresholds in the probe are
 regression limits for this design. See the [grid results](measurements.md#converter-response-and-delay).
+
+### Index interruption and rendered cuts
+
+An interrupted offline index build could leave the work cursor on a
+discarded unit. An exact request inside that unit then returned silence
+without a new read. The regression interrupts the fourth packet read,
+restores I/O and requests 512 samples in the third packet. Retire the
+work cursor on any exception. Only completed snapshots retain a valid
+preceding unit. This is local error handling and leaves the public C
+seek path unchanged.
+
+The object replay test uses the same direct and coded groups as the
+native fixture at rate index 2. I table 83 gives 2,048 internal samples
+in both cases. Include the single frame-rate factor flag for index 2
+(I §4.2.3.4 table 7, p. 30 and II §6.2.1.3, p. 115). Check the converted speaker output
+during a cold jump, at a learned boundary without I/O after a preview,
+and on the following unit. A stored snapshot must contain the actual
+converted PCM and the input history of the filter.

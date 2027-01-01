@@ -17,6 +17,7 @@ def write_signals(out, unity, zero_delta):
     (out/'swap').write_bytes(b''.join(wrap(dual(i,i%2)[0]) for i in range(10)))
     (out/'associated').write_bytes(b''.join(wrap(mix(i,4,True,0)[0]) for i in range(8)))
     (out/'direct').write_bytes(b''.join(wrap(program(i,False)[0]) for i in range(8)))
+    (out/'direct-25').write_bytes(b''.join(wrap(program(i,False,rate=2)[0]) for i in range(10)))
     (out/'dialogue').write_bytes(b''.join(wrap(mix(i,4,False,0)[0]) for i in range(8)))
     # One full-band direct gain at -6 dB2. Modes 2 and 3 have the
     # same target range but differ on speakers and headphones.

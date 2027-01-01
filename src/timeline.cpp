@@ -539,10 +539,17 @@ unsigned Timeline::buildSeekIndex(unsigned points) {
         s.checkpoint.reset();
         // Copy the complete overlapping synthesis, resampler, metadata and
         // concealment state. The source may have long recursive histories.
-        for (unsigned at=interval;at<count;at+=interval) {
-            while (s.work->next<at) s.step(s.work->next+1<at);
-            s.anchors.push_back(std::make_unique<Cursor>(*s.work));
-            ++s.stats.points_saved;
+        try {
+            for (unsigned at=interval;at<count;at+=interval) {
+                while (s.work->next<at) s.step(s.work->next+1<at);
+                s.anchors.push_back(std::make_unique<Cursor>(*s.work));
+                ++s.stats.points_saved;
+            }
+        } catch (...) {
+            // A failed packet may follow a unit whose output was discarded.
+            // Only completed snapshots are safe starting points for a retry.
+            s.work.reset();
+            throw;
         }
     }
     s.warm=0;

@@ -247,3 +247,27 @@ TEST(preview_across_sparse_access_points) {
     CHECK(!std::memcmp(pcm.data(),truth.data()+at,pcm.size()*sizeof(float)));
     CHECK(progress(h).points_saved>0 && progress(h).points_saved<=8);
 }
+
+TEST(learned_object_pcm_during_converted_replay) {
+    Source s("direct-25");
+    VAC4Options render{0,6,0,0};
+    const auto truth=decode(s.open({},render),6);
+    CHECK(truth.size()==10*1920*6);
+    auto h=s.open({.seek_points=2},render);
+    auto cut=[&](unsigned pos,unsigned n) {
+        CHECK(vac4_seek(h.get(),pos)==VAC4_OK && vac4_prepare(h.get(),n)==VAC4_OK);
+        std::vector<float> output(n*6);
+        size_t got=0;
+        CHECK(vac4_read_ready(h.get(),output.data(),output.size(),&got)==VAC4_OK && got==n);
+        CHECK(!std::memcmp(output.data(),truth.data()+pos*6,output.size()*sizeof(float)));
+    };
+    cut(8*1920+17,2700);
+    CHECK(progress(h).points_saved==2);
+    VAC4SeekResult preview{};
+    CHECK(vac4_seek_fast(h.get(),9500,1,&preview)==VAC4_OK);
+    s.limit=s.reads;
+    cut(4*1920-128,128);
+    CHECK(progress(h).cache_hits==1);
+    s.limit=SIZE_MAX;
+    cut(4*1920,1701);
+}
