@@ -118,6 +118,8 @@ struct Window {
     bool recover{},forceRaw{};
     SyncPolicy sync=SyncPolicy::strict;
     bool dsiStereo{},headersOnly{};
+    unsigned seekPoints{}; // Bounded, learned during exact replay.
+    bool readerMP4{}; // Whole-file reader, with in-library demux and edits.
 };
 // Owns the samples. Only process() belongs on the render thread.
 // Use one consumer and retire the object off that thread.
@@ -151,6 +153,7 @@ public:
     uint64_t length() const;
     unsigned sampleRate() const;
     unsigned preroll() const;
+    VAC4Progress progress() const noexcept;
     // Stable dry channel mode observed so far. Absent for renders,
     // processed layouts or a mode change across a source splice.
     std::optional<unsigned> channelMode() const;

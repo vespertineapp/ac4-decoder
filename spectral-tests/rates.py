@@ -19,8 +19,8 @@ def huff(i):
     length, word = struct.unpack_from('>BI',codes,i*5)
     return bits(word,length)
 
-def sync(rate,seq,audio,scale=1,extension=b''):
-    md = octets(bits(96,7)+'000'+bits(2,7)+'0000')
+def sync(rate,seq,audio,scale=1,extension=b'',metadata=None):
+    md = octets(bits(96,7)+'000'+bits(2,7)+'0000') if metadata is None else metadata
     payload = struct.pack('>H',2*len(audio))+audio+md
     header = '00'+bits(seq,10)+'01'+bits(rate,4)+'110'
     factor = '0' if rate in (0,1,2,3,4,7,8,9) else ''

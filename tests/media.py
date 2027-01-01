@@ -6,8 +6,9 @@ import sys
 
 tool, directory = sys.argv[1:]
 root = Path(directory).resolve(strict=True)
+transport = {".ts", ".m2ts", ".mts", ".trp"}
 paths = sorted(p for p in root.rglob("*") if p.is_file() and not p.is_symlink()
-               and p.suffix.lower() in {".ac4", ".mp4", ".m4a", ".ts"})
+               and p.suffix.lower() in {".ac4", ".mp4", ".m4a", *transport})
 if not paths:
     raise SystemExit("No AC-4 inputs found in AC4_TEST_DIR")
 
@@ -15,7 +16,7 @@ def invoke(*args):
     return subprocess.run([tool, *args], timeout=300, capture_output=True, check=True).stdout
 
 for path in paths:
-    flags = ["--edges"] if path.suffix.lower() == ".ts" else []
+    flags = ["--edges"] if path.suffix.lower() in transport else []
     info = json.loads(invoke("info", path, "--json", *flags))
     if flags:
         assert info["candidate_pids"]

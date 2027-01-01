@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <limits>
 #include <cmath>
+#include <memory>
 namespace ac4 {
 using namespace detail;
 ObjectUpdates CodedObjectDecoder::updates(Bytes raw,const Frame& f,const Group& g,const Audio& a,
@@ -89,14 +90,16 @@ ObjectAudio CodedObjectDecoder::decodeParsed(Bytes raw,Frame f,unsigned group,do
     b.skip(at);
     auto properties=updates(raw,f,g,a,objectLayout(g),b,slots);
     if (input.empty()) {
-        input.assign(count,AlignedQmf(n));
-        output.assign(tracks.size(),AlignedQmf(n));
+        const auto filter=std::make_unique<AlignedQmf>(n);
+        input.assign(count,*filter);
+        output.assign(tracks.size(),*filter);
         transforms.reserve(count);
         for (unsigned i=0;i<count;++i) transforms.emplace_back(n,f.baseHz);
     }
     require(input.size()==count && output.size()==tracks.size());
     std::vector<QmfFrame> q(count);
-    Spectrum pcm;
+    const auto scratch=std::make_unique<Spectrum>();
+    auto& pcm=*scratch;
     for (unsigned c=0;c<count;++c) {
         unsigned start=0;
         for (auto length:spectra.windows[c]) {

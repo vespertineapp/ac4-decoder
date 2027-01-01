@@ -6,6 +6,7 @@
 #include "toc.hpp"
 #include <cmath>
 #include <limits>
+#include <memory>
 
 namespace ac4 {
 using namespace detail;
@@ -58,14 +59,15 @@ std::vector<float> ElementDecoder::process(Bytes audio,unsigned mode,unsigned se
         previousCodec=codec;
         channels.reserve(count);
         for (unsigned i=0;i<count;++i) channels.emplace_back(length,hz*scale);
-        if (plan && scale==1) filters.assign(count,AlignedQmf(length));
+        if (plan && scale==1) filters.assign(count,*std::make_unique<AlignedQmf>(length));
         previousMode=mode;
         previousLength=length;
         previousHz=hz*scale;
     }
     require(channels.size()==count);
     std::vector<double> time(count*length);
-    Spectrum pcm;
+    const auto scratch=std::make_unique<Spectrum>();
+    auto& pcm=*scratch;
     for (unsigned c=0;c<count;++c) {
         unsigned start=0;
         for (auto n:spectra.windows[c]) {

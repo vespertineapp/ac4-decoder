@@ -7,19 +7,17 @@ namespace ac4 {
 using QmfSlot=std::array<std::complex<double>,64>;
 using QmfFrame=std::array<QmfSlot,32>;
 class QmfPlan {
-    using C=std::complex<double>;
     friend class QmfBank;
     std::array<double,640> prototype;
-    std::array<unsigned,128> reverse;
-    std::array<C,128> phase;
-    QmfSlot output,input;
-    void positive(std::array<C,128>& x) const noexcept;
+    struct Modulation;
+    const Modulation* rotations;
 public:
     explicit QmfPlan(Bytes window);
 };
 class QmfBank {
-    std::array<double,640> samples{};
-    std::array<double,1280> history{};
+    std::array<std::array<double,64>,10> samples{};
+    std::array<std::array<double,128>,10> history{};
+    unsigned sampleHead{},historyHead{};
 public:
     void analyze(const QmfPlan&,std::span<const double,64>,QmfSlot&) noexcept;
     void synthesize(const QmfPlan&,const QmfSlot&,std::span<double,64>) noexcept;
@@ -30,6 +28,7 @@ class AlignedQmf {
     std::array<double,1312> delay{};
     std::array<QmfSlot,6> pending{};
     unsigned length,frames,lag,pos{},head{};
+    bool delayed(std::span<const double> in,std::array<double,2048>& out) noexcept;
 public:
     explicit AlignedQmf(unsigned baseLength);
     void reset() noexcept;

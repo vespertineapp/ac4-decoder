@@ -7,6 +7,65 @@
 
 namespace ac4 {
 using detail::require;
+namespace {
+using C=std::complex<double>;
+using Column=std::array<double,64>;
+struct Transform {
+    std::array<double,128> re,im;
+
+    // Positive sign, same butterfly grouping as the scalar transform.
+    // Split the components so consecutive j's are independent SIMD lanes.
+    template<unsigned step>
+    void stage(const std::array<double,128>& wr,const std::array<double,128>& wi) noexcept {
+        for (unsigned base=0;base<128;base+=step*2) {
+            for (unsigned j=0;j<step;++j) {
+                const auto a=base+j,b=a+step;
+                // Keep products separate as in complex multiplication.
+                // Contracting only one term changes the last bits on Clang.
+                const double rr=re[b]*wr[step+j],ii=im[b]*wi[step+j];
+                const double ri=re[b]*wi[step+j],ir=im[b]*wr[step+j];
+                const double r=rr-ii,i=ri+ir;
+                re[b]=re[a]-r;
+                im[b]=im[a]-i;
+                re[a]+=r;
+                im[a]+=i;
+            }
+        }
+        if constexpr (step<64) stage<step*2>(wr,wi);
+    }
+};
+constexpr auto reverse=[] {
+    std::array<unsigned,128> result{};
+    for (unsigned i=0;i<128;++i)
+        for (unsigned j=0;j<7;++j) result[i]=result[i]*2+((i>>j)&1);
+    return result;
+}();
+}
+
+// Only the prototype depends on the supplied table. Share the fixed
+// rotations across all elements, including saved seek states.
+struct QmfPlan::Modulation {
+    std::array<C,128> phase;
+    std::array<double,128> wr{},wi{};
+    QmfSlot output,input;
+    Modulation() {
+        constexpr auto unit=std::numbers::pi/128;
+        for (unsigned i=0;i<128;++i) {
+            phase[i]=std::polar(1.,unit*i);
+            if (i<64) {
+                output[i]=std::polar(1.,-unit*(i+.5));
+                input[i]=std::polar(1./64,-255*unit*(i+.5));
+            }
+        }
+        for (unsigned step=1;step<128;step*=2) {
+            for (unsigned j=0;j<step;++j) {
+                wr[step+j]=phase[j*128/step].real();
+                wi[step+j]=phase[j*128/step].imag();
+            }
+        }
+    }
+};
+
 QmfPlan::QmfPlan(Bytes w) {
     require(w.size()==640*8);
     detail::Bits b(w);
@@ -15,60 +74,56 @@ QmfPlan::QmfPlan(Bytes w) {
         x=std::bit_cast<double>((hi<<32)|b.get(32));
         require(std::abs(x)<=1);
     }
-    constexpr auto unit=std::numbers::pi/128;
-    for (unsigned i=0;i<128;++i) {
-        phase[i]=std::polar(1.,unit*i);
-        unsigned r=0;
-        for (unsigned j=0;j<7;++j) r=r*2+((i>>j)&1);
-        reverse[i]=r;
-        if (i<64) {
-            output[i]=std::polar(1.,-unit*(i+.5));
-            input[i]=std::polar(1./64,-255*unit*(i+.5));
-        }
-    }
-}
-
-// Positive-sign transform with half-bin rotations outside the butterflies.
-void QmfPlan::positive(std::array<C,128>& x) const noexcept {
-    for (unsigned i=0;i<128;++i) if (i<reverse[i]) std::swap(x[i],x[reverse[i]]);
-    for (unsigned step=1;step<128;step*=2) {
-        for (unsigned base=0;base<128;base+=step*2) {
-            for (unsigned j=0;j<step;++j) {
-                const auto a=x[base+j],b=x[base+j+step]*phase[j*128/step];
-                x[base+j]=a+b;
-                x[base+j+step]=a-b;
-            }
-        }
-    }
+    static const Modulation fixed;
+    rotations=&fixed;
 }
 
 void QmfBank::analyze(const QmfPlan& plan,std::span<const double,64> in,QmfSlot& out) noexcept {
-    std::copy_backward(samples.begin(),samples.end()-64,samples.end());
-    std::reverse_copy(in.begin(),in.end(),samples.begin());
-    std::array<std::complex<double>,128> buffer;
-    for (unsigned j=0;j<128;++j) {
-        double v=0;
-        for (unsigned k=j;k<640;k+=128) v+=samples[k]*plan.prototype[k];
-        buffer[j]=v*plan.phase[j];
+    sampleHead=sampleHead?sampleHead-1:9;
+    std::reverse_copy(in.begin(),in.end(),samples[sampleHead].begin());
+    const auto& mod=*plan.rotations;
+    Transform x;
+    for (unsigned half=0;half<2;++half) {
+        Column v{};
+        for (unsigned age=half;age<10;age+=2) {
+            const auto& row=samples[(sampleHead+age)%10];
+            for (unsigned j=0;j<64;++j) v[j]+=row[j]*plan.prototype[64*age+j];
+        }
+        for (unsigned j=0;j<64;++j) {
+            const auto k=64*half+j;
+            x.re[reverse[k]]=v[j]*mod.phase[k].real();
+            x.im[reverse[k]]=v[j]*mod.phase[k].imag();
+        }
     }
-    plan.positive(buffer);
-    for (unsigned j=0;j<64;++j) out[j]=buffer[j]*plan.output[j];
+    x.stage<1>(mod.wr,mod.wi);
+    for (unsigned j=0;j<64;++j) out[j]=C(x.re[j],x.im[j])*mod.output[j];
 }
 
 void QmfBank::synthesize(const QmfPlan& plan,const QmfSlot& in,std::span<double,64> out) noexcept {
-    std::copy_backward(history.begin(),history.end()-128,history.end());
-    std::array<std::complex<double>,128> buffer{};
-    for (unsigned k=0;k<64;++k) buffer[k]=in[k]*plan.input[k];
-    plan.positive(buffer);
-    for (unsigned j=0;j<128;++j) history[j]=(buffer[j]*plan.phase[j]).real();
-    for (unsigned j=0;j<64;++j) {
-        double v=0;
-        for (unsigned k=0;k<5;++k) {
-            v+=plan.prototype[128*k+j]*history[256*k+j];
-            v+=plan.prototype[128*k+64+j]*history[256*k+192+j];
-        }
-        out[j]=v;
+    historyHead=historyHead?historyHead-1:9;
+    const auto& mod=*plan.rotations;
+    Transform x;
+    // The upper 64 input bins are zero, so every first butterfly has
+    // a zero second input. Preserve the signs of exact zero components.
+    for (unsigned k=0;k<64;++k) {
+        const auto y=in[k]*mod.input[k];
+        x.re[reverse[k]]=y.real()+0.;
+        x.im[reverse[k]]=y.imag()+0.;
+        x.re[reverse[k]+1]=y.real();
+        x.im[reverse[k]+1]=y.imag();
     }
+    x.stage<2>(mod.wr,mod.wi);
+    auto& now=history[historyHead];
+    for (unsigned j=0;j<128;++j) {
+        const double rr=x.re[j]*mod.phase[j].real(),ii=x.im[j]*mod.phase[j].imag();
+        now[j]=rr-ii;
+    }
+    Column v{};
+    for (unsigned age=0;age<10;++age) {
+        const auto* row=history[(historyHead+age)%10].data()+64*(age%2);
+        for (unsigned j=0;j<64;++j) v[j]+=plan.prototype[64*age+j]*row[j];
+    }
+    std::copy(v.begin(),v.end(),out.begin());
 }
 
 AlignedQmf::AlignedQmf(unsigned n):length(n) {
@@ -85,20 +140,27 @@ void AlignedQmf::reset() noexcept {
     pos=head=0;
 }
 
+bool AlignedQmf::delayed(std::span<const double> in,std::array<double,2048>& out) noexcept {
+    if (in.size()!=length) return false;
+    for (double x:in) if (!(std::abs(x)<=1e100)) return false;
+    // The lag need not be a whole slot. Transfer a run up to each wrap.
+    for (unsigned i=0;i<length;) {
+        const auto n=std::min(length-i,lag-pos);
+        std::copy_n(delay.begin()+pos,n,out.begin()+i);
+        std::copy_n(in.begin()+i,n,delay.begin()+pos);
+        pos+=n;
+        if (pos==lag) pos=0;
+        i+=n;
+    }
+    return true;
+}
+
 bool AlignedQmf::analysis(const QmfPlan& plan,std::span<const double> in,
                           std::span<QmfSlot> out) noexcept {
-    if (in.size()!=length || out.size()!=length/64) return false;
-    for (double x:in) if (!(std::abs(x)<=1e100)) return false;
-    std::array<double,64> block;
-    unsigned i=0;
-    for (auto& slot:out) {
-        for (auto& x:block) {
-            x=delay[pos];
-            delay[pos]=in[i++];
-            if (++pos==lag) pos=0;
-        }
-        bank.analyze(plan,block,slot);
-    }
+    std::array<double,2048> signal;
+    if (out.size()!=length/64 || !delayed(in,signal)) return false;
+    for (unsigned i=0;i<out.size();++i)
+        bank.analyze(plan,std::span(signal).subspan(64*i).first<64>(),out[i]);
     return true;
 }
 
@@ -133,9 +195,16 @@ bool AlignedQmf::synthesis(const QmfPlan& plan,std::span<const QmfSlot> in,
 
 bool AlignedQmf::process(const QmfPlan& plan,std::span<const double> in,
                          std::span<double> out) noexcept {
-    if (out.size()!=length) return false;
-    QmfFrame scratch;
-    auto slots=std::span(scratch).first(length/64);
-    return analysis(plan,in,slots) && synthesis(plan,slots,out);
+    std::array<double,2048> signal;
+    if (out.size()!=length || !delayed(in,signal)) return false;
+    // With no tools between stages, consume and reuse each pending slot.
+    // The validated signal and prototype bound every bin by 640 * 1e100,
+    // safely inside the 1e110 limit used for external synthesis inputs.
+    for (unsigned i=0;i<length;i+=64) {
+        bank.synthesize(plan,pending[head],out.subspan(i).first<64>());
+        bank.analyze(plan,std::span(signal).subspan(i).first<64>(),pending[head]);
+        if (++head==6) head=0;
+    }
+    return true;
 }
 }

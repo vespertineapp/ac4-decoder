@@ -16,8 +16,19 @@ ctest --test-dir build --output-on-failure
 build/ac4 --help
 ```
 
-This runs the command tests, core suite and parser smoke test. Use
-`-DBUILD_TESTING=OFF` to omit the tests and the Python build dependency.
+The default suite includes playback, rendering, CLI controls and exact seeks.
+`tests/offline_player.py` builds a private fixed-width test alphabet, a
+synthetic filter and matching signals in `build/offline-player/.build`.
+These data cannot decode real recordings. Never install them, pass them
+to a player for other media or mix them with the ETSI data.
+
+Run the Swift worker tests with the same fixtures after CTest.
+
+```sh
+STAGEWEFT_FIXTURES="$PWD/build/offline-player/.build" swift test -j 4
+```
+
+Use `-DBUILD_TESTING=OFF` to omit the tests and the Python build dependency.
 
 ## Generate the numeric data
 
@@ -80,7 +91,8 @@ target_link_libraries(reader PRIVATE ac4::ac4)
 
 The [C header](../include/vespertine_ac4.h) is the installed API.
 Swift Package Manager builds the same sources directly. Depend on the
-`VespertineAC4` product for the wrapper or `CAC4` to import the C interface.
+`Stageweft` product for the wrapper or `CAC4` to import the C interface.
+The older `VespertineAC4` Swift product re-exports the same decoder types.
 
 ## Test the signal path
 
@@ -92,10 +104,20 @@ there, including deliberate syntax errors and known signals.
 cmake -S . -B build -DAC4_TABLES="$PWD/.build" -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j 4
 ctest --test-dir build --output-on-failure
-AC4_FIXTURES="$PWD/build/.build" swift test -j 4
+export AC4_FIXTURES="$PWD/build/.build"
+for source in etsi offline; do
+  STAGEWEFT_FIXTURES="$PWD/build/$source-player/.build" \
+    swift test -j 4 --scratch-path build/swift --disable-build-manifest-caching
+done
 ```
 
-The Swift tests also run without fixtures, skipping the signal test.
+The two player directories use the same [signal writer](../spectral-tests/player_signals.py).
+Each stream is encoded with the tables beside it. The `etsi-player` tests
+exercise the published codebooks and filters. The `offline-player` tests
+use the private test alphabet. Both check the same playback controls,
+reader behaviour and speaker assignments.
+
+The Swift tests also run without fixtures, skipping fixture-dependent tests.
 The full suite covers spectra, synthesis, speaker routing, approximate
 and exact seeks, WAV order and bounded decoder mutations.
 
@@ -142,4 +164,5 @@ AC4_TABLES="$PWD/.build" build-fuzz/fuzz-decoder build-fuzz/seeds -runs=500 -rss
 
 The decoder driver treats missing tables as a setup failure. Ordinary
 CI runs offline tests on Linux and macOS. A separate manual workflow
-retrieves the pinned publications and runs the synthesis suite.
+retrieves the pinned publications, runs the synthesis suite and tests
+Swift with both sets of generated signals.

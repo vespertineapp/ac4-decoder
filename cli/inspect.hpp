@@ -1,7 +1,9 @@
 #pragma once
-#include "ac4.hpp"
+#include "ts.hpp"
 #include <string>
 
 namespace ac4::cli {
-std::string inspect(Bytes input, bool json, std::optional<unsigned> pid = {});
+std::string inspectTransport(const TransportMap& map,bool json);
+std::string inspect(const VAC4Reader& input,bool raw,bool json,
+                    const Transport* capture=nullptr,const TransportService* service=nullptr);
 }

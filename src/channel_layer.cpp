@@ -3,6 +3,7 @@
 #include "mix.hpp"
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 namespace ac4 {
 using namespace detail;
@@ -106,7 +107,7 @@ std::vector<float> ObjectProgram::channelGroup(Bytes raw,const Frame& f,const Me
     const auto& g=f.groups[group];
     require(component && !g.audio.empty() && !g.oamd && !g.hsf && g.audio.size()<=32);
     const auto length=f.internalSamples;
-    const auto delay=AlignedQmf(length).controlFrames();
+    const auto delay=std::make_unique<AlignedQmf>(length)->controlFrames();
     if (!previous) {
         for (const auto& a:g.audio) {
             direct.elements.emplace_back(direct.books,direct.window,direct.extension,direct.coupling);

@@ -4,7 +4,7 @@
 #include "mix.hpp"
 #include "movie.hpp"
 #include "payload.hpp"
-#include "recovery.hpp"
+#include "packet_reader.hpp"
 #include "targets.hpp"
 #include <algorithm>
 #include <iomanip>
@@ -286,22 +286,84 @@ void describe(Object& root,std::ostream& text,const Frame& f,Bytes raw) {
     root.raw("presentations",presentations.str());
     root.raw("groups",groups.str());
 }
+
+std::string describeService(const TransportService& service,std::ostream& text) {
+    Object row;
+    List languages;
+    row.number("program",service.program);
+    row.number("pmt_pid",service.pmtPid);
+    row.number("pid",service.pid);
+    row.flag("ac4_descriptor",service.descriptor);
+    row.flag("ac4_registration",service.registration);
+    row.flag("payload_detected",service.payload);
+    text<<"\nProgramme "<<service.program<<"  ·  PMT "<<service.pmtPid<<"  ·  PID "<<service.pid;
+    for (const auto& language:service.languages) {
+        Object item;
+        item.label("code",language.code);
+        item.number("audio_type",language.audioType);
+        languages.add(item.str());
+        text<<"  ·  "<<language.code<<" (type "<<language.audioType<<")";
+    }
+    if (service.descriptor) text<<"  ·  AC-4 descriptor";
+    if (service.registration) text<<"  ·  AC-4 registration";
+    text<<(service.payload?"  ·  sync prefix":"  ·  no clear sync prefix");
+    row.raw("languages",languages.str());
+    return row.str();
+}
 }
 
-std::string inspect(Bytes input,bool json,std::optional<unsigned> pid) {
-    const bool raw=rawPrefix(input);
+std::string inspectTransport(const TransportMap& map,bool json) {
+    Object root;
+    List pids,services;
+    std::ostringstream text;
+    root.label("container","MPEG-TS");
+    root.number("packet_size",map.packetSize);
+    root.number("head_bytes",map.head);
+    root.number("tail_bytes",map.tail);
+    root.number("psi_errors",map.psiErrors);
+    root.flag("pat_complete",map.patComplete);
+    root.flag("mapping_changed",map.mappingChanged);
+    text<<"MPEG-TS  ·  "<<map.packetSize<<"-byte packets";
+    if (map.head || map.tail) text<<"  ·  trimmed "<<map.head<<" leading and "<<map.tail<<" trailing bytes";
+    text<<"\nCandidate PIDs";
+    for (auto pid:map.candidates) {
+        text<<' '<<pid;
+        pids.add(std::to_string(pid));
+    }
+    for (const auto& service:map.services) services.add(describeService(service,text));
+    if (map.psiErrors) text<<"\nProgramme table errors  "<<map.psiErrors;
+    if (map.mappingChanged) text<<"\nTransport mapping changed during capture.";
+    else if (!map.patComplete) text<<"\nNo complete current programme association table.";
+    text<<"\nUse --pid N";
+    if (!map.services.empty()) text<<" or --program N [--language eng]";
+    text<<" to inspect the selected stream.";
+    root.raw("candidate_pids",pids.str());
+    root.raw("services",services.str());
+    return json?root.str():text.str();
+}
+
+std::string inspect(const VAC4Reader& input,bool raw,bool json,
+                    const Transport* capture,const TransportService* service) {
+    auto pid=capture?std::optional(capture->pid):std::nullopt;
+    detail::PacketReader packets(input);
     std::optional<Frame> first,previous;
-    Bytes payload;
+    std::vector<uint8_t> payload,storage;
     uint64_t duration=0;
     unsigned frames=0,independent=0,protectedFrames=0,changes=0,repaired=0;
     std::optional<Dsi> description;
     unsigned edits=0;
     uint64_t editedDuration=0;
     bool clockChange=false;
-    auto visit=[&](Bytes unit) {
+    auto visit=[&](detail::PacketLocation packet) {
         require(++frames<=1000000,Error::limit);
+        auto unit=packets.payload(packet,storage);
         auto f=parse(unit,previous?&*previous:nullptr);
-        if (!first) {first=f;payload=unit;}
+        if (!first) {
+            first=f;
+            // Metadata reporting uses only the first payload. The remaining
+            // packets reuse a single buffer, including for CRC verification.
+            payload.assign(unit.begin(),unit.end());
+        }
         clockChange|=f.baseHz!=first->baseHz || f.rate!=first->rate;
         duration+=f.samples;
         independent+=f.independent;
@@ -309,20 +371,17 @@ std::string inspect(Bytes input,bool json,std::optional<unsigned> pid) {
         previous=std::move(f);
     };
     if (raw) {
-        while (!input.empty()) {
-            if (auto skip=tagBytes(input)) {input=input.subspan(skip);continue;}
-            auto s=ac4::sync(input);
-            protectedFrames+=s.protectedByCRC;
-            visit(input.subspan(s.header,s.length));
-            input=input.subspan(s.total);
+        while (auto packet=packets.next()) {
+            protectedFrames+=packet->crc;
+            visit(*packet);
         }
     } else {
-        auto track=movie(input,SyncPolicy::fromToc);
+        auto track=movieReader(input,SyncPolicy::fromToc);
         repaired=track.repaired;
         description=std::move(track.info);
         edits=unsigned(track.edits.size());
         for (auto& edit:track.edits) editedDuration+=edit.length;
-        for (auto& s:track.samples) visit(input.subspan(s.offset,s.size));
+        for (auto& s:track.samples) visit({s.offset,s.size});
     }
     require(first.has_value(),Error::truncated);
     const auto& f=*first;
@@ -336,6 +395,18 @@ std::string inspect(Bytes input,bool json,std::optional<unsigned> pid) {
         <<"  ·  "<<changes<<" counter discontinuities\n";
     if (raw) text<<"CRC  "<<protectedFrames<<" protected frames verified";
     else text<<"Protection  clear track, no sync wrapper";
+    if (capture) {
+        root.number("packet_size",capture->packetSize);
+        root.number("head_bytes",capture->head);
+        root.number("tail_bytes",capture->tail);
+        root.number("pes_packets",capture->pes);
+        root.number("duplicate_packets",capture->duplicates);
+        root.number("skipped_frames",capture->skipped);
+        root.number("pes_fragments",capture->fragments);
+        text<<"\n"<<capture->packetSize<<"-byte packets  ·  "<<capture->pes<<" PES  ·  "
+            <<capture->duplicates<<" duplicate packets";
+        if (service) root.raw("service",describeService(*service,text));
+    }
     if (repaired) text<<"\nWarning  "<<repaired<<" track flags disagree with the TOC. Use --repair-sync.";
     if (description) {
         List entries;

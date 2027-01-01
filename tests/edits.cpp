@@ -1,4 +1,4 @@
-#include "movie_fixture.hpp"
+#include "movie_reader_fixture.hpp"
 #include <random>
 using namespace test;
 namespace {
@@ -18,6 +18,9 @@ TEST(single_edit_duration) {
         auto bytes=withEdit(v1,rate,rate==3?650:130,95);
         auto m=movie(bytes);
         CHECK(m.edit && m.edit->start==130 && m.edit->length==4560);
+        MovieProbe p{bytes};
+        auto read=movieReader(p.reader());
+        CHECK(read.edit && read.edit->start==130 && read.edit->length==4560);
         for (size_t k=0;k<bytes.size();++k) rejects([&]{movie(Bytes(bytes).first(k));});
         auto fast=bytes;
         set(fast,"elst",v1?28:20,131072);
@@ -41,6 +44,23 @@ TEST(single_edit_duration) {
     rejects([]{movie(withEdit(false,13,0,1,0));});
     rejects([]{movie(withEdit(false,3,1,2));});
 }
+TEST(edit_end_rounded_up) {
+    // 6144 samples are 76.8 ticks at 600 a second. 77 ticks end 16 samples
+    // late, which is the writer's rounding. 78 ticks are a real overrun.
+    for (bool v1:{false,true}) {
+        auto bytes=withEdit(v1,13,0,77,600);
+        auto m=movie(bytes);
+        CHECK(m.edit && m.edit->start==0 && m.edit->length==6144 && m.edits.front().length==6144);
+        MovieProbe p{bytes};
+        CHECK(movieReader(p.reader()).edit->length==6144);
+        m=movie(withEdit(v1,13,80,76,600));
+        CHECK(m.edit->start==80 && m.edit->length==6064);
+        CHECK(movie(withEdit(v1,13,0,76,600)).edit->length==6080);
+        rejects([&]{movie(withEdit(v1,13,0,78,600));});
+        rejects([&]{movie(withEdit(v1,13,80,77,600));});
+        rejects([&]{movie(withEdit(v1,13,6144,1,600));});
+    }
+}
 TEST(edit_sequence_bounds) {
     auto make=[](bool wide,unsigned second,unsigned n) {
         auto file=fixture(false,false,13);
@@ -56,6 +76,10 @@ TEST(edit_sequence_bounds) {
     for (bool wide:{false,true}) {
         auto d=make(wide,1200,3);
         auto m=movie(d);
+        MovieProbe p{d};
+        auto read=movieReader(p.reader());
+        CHECK(read.edits.size()==3 && read.edits[0].empty && read.edits[1].start==1200 &&
+              read.edits[2].start==7 && read.edits[2].length==240);
         CHECK(!m.edit && m.edits.size()==3 && m.edits[0].empty);
         CHECK(m.edits[0].length==144 && !m.edits[1].empty);
         CHECK(m.edits[1].start==1200 && m.edits[1].length==1056 && m.edits[2].start==7);

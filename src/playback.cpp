@@ -111,8 +111,15 @@ std::array<double,32> Playback::sideChain(std::span<const QmfFrame> q,unsigned s
 void Playback::apply(std::span<QmfFrame> q,unsigned slots,unsigned delay,unsigned hz,unsigned mode,
                      bool base,std::span<const QmfFrame> isolated,const CoreDialogue* front) {
     require(slots<=32 && delay<=4 && !q.empty() && q.size()<=24 && !queue.empty());
-    if (queue.size()<=delay) return;
     auto& packet=queue.front();
+    if (queue.size()<=delay) {
+        // There is no preceding loudness value at startup. Extend the
+        // first programme gain backwards over any audible filter priming.
+        // Keep time-varying DRC and dialogue on their own control clock.
+        if (packet.gain!=1.) for (auto& channel:q) for (unsigned t=0;t<slots;++t)
+            for (auto& band:channel[t]) band*=packet.gain;
+        return;
+    }
     mix=packet.info.mix;
     auto levels=sideChain(q,slots,mode,packet.drc,packet.info);
     if (selection.enhancement) {
