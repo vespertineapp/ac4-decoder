@@ -37,6 +37,8 @@ public final class Decoder {
     public let frames: UInt64
     public let sampleRate: Int
     public let channels: Int
+    /// Zero-based indices to route. Keep `channels` as the interleaved PCM stride.
+    public let activeColumns: [Int]
     /// Bit i marks native column i for routing from the first frame.
     public let activeColumnMask: UInt32
 
@@ -93,6 +95,7 @@ public final class Decoder {
         channels = Int(info.channels)
         speakers = (0..<info.channels).map { Speaker(rawValue: vac4_speaker(decoder, $0).rawValue) ?? .unknown }
         activeColumnMask = vac4_active_columns(decoder)
+        activeColumns = Self.activeIndices(mask: activeColumnMask, channels: channels)
     }
 
     deinit { withExtendedLifetime(source) { stageweft_close(handle) } }
@@ -119,6 +122,10 @@ public final class Decoder {
         if status == VAC4_NOT_READY { return nil }
         guard status == VAC4_OK || status == VAC4_END else { throw DecoderError(status) }
         return got
+    }
+
+    static func activeIndices(mask: UInt32, channels: Int) -> [Int] {
+        (0..<channels).filter { mask & (1 << $0) != 0 }
     }
 
     /// Fills interleaved floats and returns the number of sample frames. Zero means EOF.

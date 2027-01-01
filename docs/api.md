@@ -148,7 +148,9 @@ Use `vac4_active_columns` before routing. Bit `i` corresponds to zero-based
 column `i` in the native interleaved output. A set bit means the layout can
 use that column. A null handle returns zero. The query performs no I/O or
 allocation. The Swift wrapper exposes the same bits as
-`Decoder.activeColumnMask`. The C structures and sample stride are unchanged.
+`Decoder.activeColumnMask` and their indices as `Decoder.activeColumns`.
+Stageweft’s `Decoder.speakers[i]` names column `i`, including inactive
+slots. The C structures and sample stride are unchanged.
 
 ```c
 uint32_t active = vac4_active_columns(decoder);
