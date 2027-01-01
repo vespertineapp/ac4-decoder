@@ -1822,3 +1822,41 @@ within each group. This narrower check separates the common response
 from different spectral weighting. It supports a shared transition
 band difference and excludes random phase as the dominant cause.
 The measurements cannot locate the filter in either chain.
+
+### Discarded output and exact replay
+
+I V1.4.1 §§5.5–5.7 (pp. 185–197), 6.2.15 (p. 268), 6.2.19
+(p. 272) and II V1.3.1 §§5.11 (p. 110), E.3 (p. 222).
+The decoder still runs the overlap, banks, metadata, gain and object
+processing in order. Even a long run of independent units can carry
+history. A controlled splice clears it. Use that boundary for strict
+in-memory sources too. Keep recovery sequential because its fade uses
+previous PCM. The counter-zero phase belongs to the stream index.
+
+For an output that nobody reads, the converter needs only the last
+256 input times and the next header phase. A dot product never feeds
+another dot product. Skip those products during replay unless saving
+the unit, recovering, or applying a subsequent speaker mix. Check
+both input spans against a conservative float bound. Each normalized
+tap has magnitude at most two (checked at construction). Inputs below
+one float maximum divided by four times the width leave a factor of
+two for rounding. Otherwise run the ordinary calculation and error
+checks. Keep the three immutable coefficient banks across traversals,
+with separate history in each decoder. No coefficients come from
+the comparison. A joined input still uses the full calculation.
+
+Snapshot placement is local policy. During a jump save the requested
+unit with real PCM in the ordinary checkpoint. Suppress intermediate
+replacements through that refill. Retain the optional evenly spaced
+states, including any reached during replay. An approximate traversal
+can neither create nor restore those states. A pair of preceding
+indices per 256 units bounds the backward search for a splice or a
+sync point. The actual settling rule and the noise estimate above
+are unchanged. The page directory takes at most 43,752 bytes at the
+reader limit with 32-bit indices. It does not bound recursive replay.
+
+The preview-return test failed on a reader with further reads disabled.
+The fractional in-memory splice test replayed the old source before
+this change. Both compare the requested bytes with continuous playback.
+The sparse preview test spans a page boundary, a splice and a settling
+request larger than the source.

@@ -240,3 +240,15 @@ TEST(approximate_entry_respects_splices_and_exact_snapshots) {
     auto exact=file.prepare(pos,123);
     CHECK(std::equal(exact.data().begin(),exact.data().end(),expected.data().begin()+pos));
 }
+
+TEST(memory_seek_starts_at_a_known_splice) {
+    auto b=read(".build/books"),q=read(".build/qmf");
+    auto bytes=read(".build/splice-fractional");
+    Timeline continuous(bytes,Music(b,q)),cold(bytes,Music(b,q));
+    auto pcm=continuous.prepare(0,8008);
+    // Sequence 1 and 2 occupy 3,203 samples. Counter zero inherits phase 3.
+    const unsigned at=3203+1602+9;
+    auto cut=cold.prepare(at,1700);
+    CHECK(!std::memcmp(cut.data().data(),pcm.data().data()+at,1700*sizeof(float)));
+    CHECK(cold.preroll()==1);
+}

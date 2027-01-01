@@ -172,7 +172,8 @@ unsigned Music::resolve(const Frame& f) const {
 std::vector<float> Music::decode(Bytes raw) {
     return decodeParsed(raw,parse(raw,previous?&*previous:nullptr));
 }
-std::vector<float> Music::decodeParsed(Bytes raw,Frame f) {
+std::vector<float> Music::decodeParsed(Bytes raw,Frame f,bool discard) {
+    discard=discard && preservesLayout();
     const auto index=resolve(f);
     const auto& p=f.presentations[index];
     const bool modern=f.version==2 || (f.version==1 && p.version==1);
@@ -192,7 +193,7 @@ std::vector<float> Music::decodeParsed(Bytes raw,Frame f) {
     }
     validateAuxiliary(raw,f,p);
     if (p.groups.size()>1 || f.groups[p.groups.front()].audio.size()>1) {
-        auto result=mixProgram(raw,f,p);
+        auto result=mixProgram(raw,f,p,discard);
         selected=index;
         group=p.groups.front();
         previous=std::move(f);
@@ -268,7 +269,7 @@ std::vector<float> Music::decodeParsed(Bytes raw,Frame f) {
         const unsigned sourceCount=decoder.channelCount();
         if (!converter) converter.emplace(f.rate,sourceCount);
         std::vector<float> converted((result.size()/sourceCount*2)*sourceCount);
-        const auto count=converter->process(result,f.phase,converted);
+        const auto count=converter->process(result,f.phase,converted,discard);
         require(count && (scale!=1 || count==f.samples));
         converted.resize(count*sourceCount);
         result.swap(converted);

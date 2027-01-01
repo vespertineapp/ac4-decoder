@@ -42,7 +42,7 @@ public:
 };
 class Music {
     friend class Timeline;
-    std::vector<float> decodeParsed(Bytes,Frame);
+    std::vector<float> decodeParsed(Bytes,Frame,bool discard=false);
     ElementDecoder decoder;
     struct ProgramMix {
         Metadata controls;
@@ -56,7 +56,7 @@ class Music {
     std::vector<Metadata> mixHistory;
     std::vector<Playback> elementTools;
     unsigned mixedWidth{},mixedMode{};
-    std::vector<float> mixProgram(Bytes,const Frame&,const Presentation&);
+    std::vector<float> mixProgram(Bytes,const Frame&,const Presentation&,bool discard);
     std::optional<Playback> playback;
     std::optional<Frame> previous;
     bool grouped{},external{},defaultInvalidPan{},reduced{};
