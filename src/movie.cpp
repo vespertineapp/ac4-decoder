@@ -1,6 +1,7 @@
 #include "movie.hpp"
-#include "bits.hpp"
+#include "toc.hpp"
 #include <algorithm>
+#include <array>
 #include <string_view>
 
 namespace ac4 {
@@ -12,7 +13,6 @@ using Tag = std::string_view;
 struct Box {
     Tag type;
     Bytes body;
-    unsigned header;
 };
 class Cursor {
     Bytes rest;
@@ -33,29 +33,28 @@ public:
     unsigned word() { return unsigned(integer(4)); }
     void full() { require(word() == 0,Error::unsupported); }
     void finish() { require(!left(),Error::container); }
-    Box box(bool top = false) {
+    Box box() {
         uint64_t total = word();
         auto label = take(4);
         Tag type(reinterpret_cast<const char*>(label.data()),4);
-        if (!total && top) return {type,take(left()),8};
         unsigned header = 8;
         if (total == 1) {
             header = 16;
             total = integer(8);
         }
         require(total >= header,Error::container);
-        return {type,take(total-header),header};
+        return {type,take(total-header)};
     }
 };
 
 class Children {
     std::vector<Box> list;
 public:
-    explicit Children(Bytes bytes, bool top = false) {
+    explicit Children(Bytes bytes) {
         Cursor c(bytes);
         while (c.left()) {
             require(list.size() < boxLimit,Error::limit);
-            list.push_back(c.box(top));
+            list.push_back(c.box());
         }
     }
     const std::vector<Box>& all() const { return list; }
@@ -71,6 +70,87 @@ public:
         auto value = find(key);
         require(value.has_value(),Error::container);
         return *value;
+    }
+};
+
+struct Range { uint64_t start, end; };
+struct Fragment { uint64_t base; Range body; };
+struct Directory {
+    std::optional<Range> moov;
+    std::vector<Fragment> fragments;
+    std::vector<Range> media;
+};
+
+// Only the top level needs 64-bit file addressing. Nested cursors borrow
+// stable spans from the moov and, for fragmented tracks, one moof at a time.
+class Source {
+    Bytes memory;
+    const VAC4Reader* reader{};
+    Bytes read(uint64_t pos,std::span<uint8_t> dst) const {
+        require(pos<=size() && dst.size()<=size()-pos,Error::truncated);
+        if (!reader) return memory.subspan(size_t(pos),dst.size());
+        for (size_t i=0;i<dst.size();) {
+            const auto n=std::min<size_t>(65536,dst.size()-i);
+            if (reader->read_at(reader->context,pos+i,dst.data()+i,n)!=n) throw VAC4_IO;
+            i+=n;
+        }
+        return dst;
+    }
+public:
+    explicit Source(Bytes file): memory(file) {}
+    explicit Source(const VAC4Reader& input):reader(&input) {
+        require(input.read_at && input.size && !input.sample_at && !input.sample_count &&
+                !input.dac4 && !input.dac4_bytes,Error::container);
+    }
+    uint64_t size() const {return reader?reader->size:memory.size();}
+    Directory directory() const {
+        Directory result;
+        uint64_t pos=0, budget=256u<<20;
+        for (unsigned i=0;pos<size();++i) {
+            require(i<boxLimit,Error::limit);
+            std::array<uint8_t,8> header{},large{};
+            Cursor h(read(pos,header));
+            uint64_t length=h.word();
+            auto label=h.take(4);
+            Tag type(reinterpret_cast<const char*>(label.data()),4);
+            unsigned prefix=8;
+            if (!length) length=size()-pos; // to EOF, at top level only
+            else if (length==1) {
+                prefix=16;
+                length=Cursor(read(pos+8,large)).integer(8);
+            }
+            require(length>=prefix,Error::container);
+            require(length<=size()-pos,Error::truncated);
+            const Range body{pos+prefix,pos+length};
+            if (type=="moov" || type=="moof") {
+                if (reader) {
+                    const auto bytes=length-prefix;
+                    require(bytes<=(64u<<20) && bytes<=budget,Error::limit);
+                    budget-=bytes;
+                }
+                if (type=="moov") {
+                    require(!result.moov,Error::container);
+                    result.moov=body;
+                } else result.fragments.push_back({pos,body});
+            } else if (type=="mdat") result.media.push_back(body);
+            pos=body.end;
+        }
+        require(result.moov && !result.media.empty(),Error::container);
+        return result;
+    }
+    Bytes metadata(Range body,std::vector<uint8_t>& storage) const {
+        auto n=size_t(body.end-body.start);
+        if (!reader) return memory.subspan(size_t(body.start),n);
+        storage.resize(n);
+        return read(body.start,storage);
+    }
+    Frame clock(const Sample& s,const Frame* previous) const {
+        if (!reader) return parse(memory.subspan(size_t(s.offset),s.size),previous);
+        // Version 0..2, sequence, optional wait/bitrate and clock occupy
+        // at most 24 bits. Never speculate past a short sample into another.
+        std::array<uint8_t,3> prefix{};
+        require(s.size>=prefix.size(),Error::truncated);
+        return readClock(read(s.offset,prefix),previous);
     }
 };
 
@@ -125,18 +205,28 @@ unsigned mediaScale(Bytes mdhd) {
 }
 
 void sizes(const Children& table, Movie& m) {
-    require(!table.find("stz2"),Error::unsupported);
-    Cursor c(table.one("stsz"));
+    auto compact=table.find("stz2"), regular=table.find("stsz");
+    require(bool(compact)!=bool(regular),Error::container);
+    Cursor c(compact?*compact:*regular);
     c.full();
-    const unsigned common = c.word();
+    const unsigned field=c.word(); // common size, or 24 reserved bits and field_size
+    const unsigned common=compact?0:limited(field,frameLimit);
+    const unsigned width=compact?field:32;
+    if (compact) require(width==4 || width==8 || width==16,Error::container);
     const unsigned count = limited(c.word(),sampleLimit);
-    require(count && c.left() == (common ? 0 : 4*count),Error::container);
+    require(count && c.left() == (common ? 0 : (width*count+7)/8),Error::container);
     m.samples.reserve(count);
+    unsigned packed=0;
     for (unsigned i=0; i<count; ++i) {
-        const auto size = limited(common ? common : c.word(),frameLimit);
+        unsigned size=common;
+        if (width==4) {
+            if (!(i&1)) packed=unsigned(c.integer(1));
+            size=(i&1)?packed&15:packed>>4;
+        } else if (!common) size=limited(unsigned(c.integer(width/8)),frameLimit);
         require(size != 0,Error::container);
         m.samples.push_back({0,size,0,false});
     }
+    if (width==4 && (count&1)) require(!(packed&15),Error::container);
 }
 
 void timing(const Children& table, Movie& m) {
@@ -168,7 +258,6 @@ void timing(const Children& table, Movie& m) {
     require(m.samples.front().independent,Error::container);
 }
 
-struct Range { uint64_t start, end; };
 void offsets(const Children& table, const std::vector<Range>& media, Movie& m) {
     auto narrow = table.find("stco");
     auto wide = table.find("co64");
@@ -280,9 +369,10 @@ void readRun(Bytes bytes, Defaults defaults, uint64_t base, uint64_t fileSize,
     c.finish();
 }
 
-void fragments(Bytes file, const Children& top, const Children& moov, const Children& trak,
-               const Children& table, const std::vector<Range>& media, Movie& m) {
+void fragments(const Source& file, const Directory& top, const Children& moov, const Children& trak,
+               const Children& table, Movie& m) {
     // Accept a complete local initialization segment with empty sample tables.
+    require(!table.find("stz2"),Error::unsupported);
     for (auto key : {"stts","stsc","stsz"}) {
         Cursor c(table.one(key));
         c.full();
@@ -305,9 +395,9 @@ void fragments(Bytes file, const Children& top, const Children& moov, const Chil
     require(std::adjacent_find(known.begin(),known.end())==known.end(),Error::container);
     const auto initial=trackDefaults(moov,id);
     uint64_t time=0;
-    for (const auto& box : top.all()) if (box.type=="moof") {
-        const uint64_t start=uint64_t(box.body.data()-file.data())-box.header;
-        Children moof(box.body);
+    std::vector<uint8_t> storage;
+    for (const auto& box : top.fragments) {
+        Children moof(file.metadata(box.body,storage));
         bool found=false;
         unsigned ordinal=0;
         for (const auto& entry : moof.all()) if (entry.type=="traf") {
@@ -322,7 +412,7 @@ void fragments(Bytes file, const Children& top, const Children& moov, const Chil
             found=true;
             require((flags & ~0x2003bu)==0 && (flags & 0x20001)!=0x20001,Error::unsupported);
             require(ordinal==1 || (flags & 0x20001),Error::unsupported);
-            const uint64_t base=(flags & 1) ? h.integer(8) : start;
+            const uint64_t base=(flags & 1) ? h.integer(8) : box.base;
             auto defaults=initial;
             if (flags & 2) defaults.description=h.word();
             if (flags & 8) defaults.duration=h.word();
@@ -347,6 +437,7 @@ void fragments(Bytes file, const Children& top, const Children& moov, const Chil
         }
     }
     require(!m.samples.empty(),Error::container);
+    const auto& media=top.media;
     std::vector<Range> occupied;
     occupied.reserve(m.samples.size());
     for (const auto& sample : m.samples) {
@@ -394,7 +485,8 @@ void editList(const Children& moov,const Children& track,Movie& m) {
     e.finish();
     if (count==1 && !m.edits.front().empty) m.edit=m.edits.front();
 }
-void checkSamples(Bytes file,Movie& m,SyncPolicy policy) {
+enum class ClockScope { all, first };
+void checkSamples(const Source& file,Movie& m,SyncPolicy policy,ClockScope scope) {
     const auto r = m.info.rate;
     const bool five = m.timescale == 240000;
     if (five) require(r == 3 || r == 8 || r == 11,Error::container);
@@ -402,7 +494,7 @@ void checkSamples(Bytes file,Movie& m,SyncPolicy policy) {
     uint64_t total=0;
     std::optional<Frame> prev;
     for (auto& sample : m.samples) {
-        auto f = parse(file.subspan(size_t(sample.offset),sample.size),prev ? &*prev : nullptr);
+        auto f = file.clock(sample,prev ? &*prev : nullptr);
         require(f.version == m.info.bitstreamVersion && f.baseHz == m.info.baseHz &&
                 f.rate == r,Error::container);
         if (f.independent!=sample.independent) {
@@ -413,27 +505,23 @@ void checkSamples(Bytes file,Movie& m,SyncPolicy policy) {
         }
         const unsigned ticks = five ? (r == 3 ? 8008 : r == 8 ? 4004 : 2002) : f.samples;
         require(sample.delta == ticks,Error::container);
+        sample.sourceChange=f.sourceChange;
+        sample.sequence=uint16_t(f.sequence);
+        sample.samples=uint16_t(f.samples);
+        sample.phase=uint8_t(f.phase);
+        // A catalogue is a first-TOC probe. Only an open validates the
+        // remaining clocks and the edit extents against their total.
+        if (scope==ClockScope::first) return;
         total+=f.samples;
         prev = std::move(f);
     }
     for (auto& e:m.edits) if (!e.empty)
         require(e.start<=total && e.length<=total-e.start,Error::container);
 }
-}
-
-Movie movie(Bytes file,SyncPolicy policy) {
-    Children top(file,true);
-    std::vector<Range> media;
-    bool fragmented=false;
-    for (const auto& box : top.all()) {
-        if (box.type == "moof") fragmented=true;
-        if (box.type == "mdat") {
-            auto start = uint64_t(box.body.data()-file.data());
-            media.push_back({start,start+box.body.size()});
-        }
-    }
-    require(!media.empty(),Error::container);
-    Children moov(top.one("moov"));
+Movie indexMovie(const Source& file,SyncPolicy policy,ClockScope scope) {
+    const auto top=file.directory();
+    std::vector<uint8_t> storage;
+    Children moov(file.metadata(*top.moov,storage));
     std::optional<Movie> selected;
     for (const auto& track : moov.all()) {
         if (track.type != "trak") continue;
@@ -455,16 +543,29 @@ Movie movie(Bytes file,SyncPolicy policy) {
         auto& m = selected.emplace();
         m.info = std::move(*d);
         m.timescale = mediaScale(mdia.one("mdhd"));
-        if (fragmented) fragments(file,top,moov,trak,table,media,m);
+        if (!top.fragments.empty()) fragments(file,top,moov,trak,table,m);
         else {
             sizes(table,m);
             timing(table,m);
-            offsets(table,media,m);
+            offsets(table,top.media,m);
         }
         editList(moov,trak,m);
-        checkSamples(file,m,policy);
+        checkSamples(file,m,policy,scope);
     }
     require(selected.has_value(),Error::container);
     return std::move(*selected);
+}
+}
+
+Movie movie(Bytes file,SyncPolicy policy) {
+    return indexMovie(Source(file),policy,ClockScope::all);
+}
+Movie movieReader(const VAC4Reader& reader,SyncPolicy policy) {
+    return indexMovie(Source(reader),policy,ClockScope::all);
+}
+Sample firstMovieSample(const VAC4Reader& reader) {
+    auto m=indexMovie(Source(reader),SyncPolicy::strict,ClockScope::first);
+    require(!m.samples.empty(),Error::container);
+    return m.samples.front();
 }
 }

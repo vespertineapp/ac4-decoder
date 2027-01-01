@@ -226,7 +226,11 @@ void AspxSynthesis::render(const AspxTables& plan,const ExtensionConfig& cfg,con
     if (cfg.preflat) slope=flatten(input,cross,a,z);
     std::array<detail::Prediction,64> coeff{};
     for (unsigned k=0;k<g.master.front();++k)
-        coeff[k]=detail::predict([&](unsigned j){return j<4?predict[j][k]:input[j-4][k];},slots+delay);
+        coeff[k]=detail::predict([&](unsigned j){
+            if (j<4) return predict[j][k];
+            require(j-4<input.size());
+            return input[j-4][k];
+        },slots+delay);
     unsigned group=0;
     for (auto part:parts) for (unsigned i=0;i<part.size;++i) {
         const auto k=part.target+i,p=part.source+i;

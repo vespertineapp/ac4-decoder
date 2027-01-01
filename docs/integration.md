@@ -38,7 +38,8 @@ Neither entry permits a simultaneous call on the same handle.
 
 Use `vac4_open` for a complete local MP4 or sync stream up to 256 MiB.
 It retains a copy and handles supported MP4 edits. Use `vac4_open_reader`
-for longer recordings. A callback provides stable byte ranges. Supply a
+for longer sync streams and `vac4_open_mp4_reader` for a whole clear movie
+with its own edits. A callback provides stable byte ranges. Supply a
 sample map for demuxed MP4, with offsets to raw payloads in decode order.
 Apply the edit list in the host on that path. A transport demuxer can
 provide a logical sync stream. The handle needs the final byte length
@@ -109,25 +110,46 @@ a real recording with a persistent difference after long pre-roll.
 
 ## Swift
 
-Use the `VespertineAC4` product on a single serial worker. The wrapper
-owns an opaque C handle, takes a copy of compressed input through C and
-throws `DecoderError` with a numeric code and a readable description.
+Use the `Stageweft` product on one serial worker. `Decoder.Source`
+keeps the file or callback alive until the decoder closes. The data
+initializer still takes a copy for small, complete inputs. Failed
+operations throw `DecoderError` with a code and readable description.
 
 ```swift
 import Foundation
-import VespertineAC4
+import Stageweft
 
-func preview(_ data: Data, tables: URL) throws -> [Float] {
-    let decoder = try Decoder(data: data, tables: tables)
-    guard let cut = try decoder.seekFast(to: decoder.frames / 2) else { return [] }
-    print(cut.approximate, cut.settlingFrames)
+func excerpt(_ file: URL, tables: URL, id: UInt32) throws -> [Float] {
+    let source = try Decoder.Source(file: file, container: .mp4)
+    let tracks = try Decoder.presentations(in: source)
+    guard tracks.contains(where: { $0.enabled && $0.id == id }) else { return [] }
+    var playback = Decoder.Playback()
+    playback.seekPoints = 4
+    playback.targetDB = -24
+    let decoder = try Decoder(source: source, tables: tables, selection: .id(id),
+                              playback: playback)
+    try decoder.seek(to: decoder.frames / 2)
     var samples = [Float](repeating: 0, count: 512 * decoder.channels)
     let frames = try decoder.read(into: &samples)
     return Array(samples.prefix(frames * decoder.channels))
 }
 ```
 
-Use `try decoder.seek(to: frame)` for exact reads. For a moving object
-presentation choose, for example, `layout: .sevenOneFour` with
-`options: [.linearPower]` to request the optional law. Use `CAC4`
-directly for offset callbacks, speaker queries or prepared transfers.
+For a raw stream use `.sync`. For a speaker render choose a matching
+presentation and `layout: .sevenOneFour` or `.nineOneSix`. Use
+`decoder.speakers` and `decoder.activeColumnMask` for routing.
+`decoder.progress` exposes the cursor and [replay counters](api.md#replay-accounting).
+
+The callback initializer accepts a stable size and a closure that reads
+into the supplied buffer at an absolute offset. It retries positive short
+reads and rejects zero, negative or oversized returns. Set `readAhead` to
+coalesce small requests (up to 1 MiB). The file initializer uses 64 KiB.
+The `cancelled` closure is checked on cache access and between retries.
+A cancellation fails that read. The worker can retry after cancellation
+clears. A callback doing blocking I/O must implement its own cancellation.
+
+`prepare(frames:)` and `readReady(into:)` split preparation from copying.
+The Swift ready read returns nil for an underrun and zero at EOF. Keep
+Swift ownership work on the worker and use the C transfer on a real-time
+thread. `seekFast(to:)` opts into an approximate preview. Always use
+`seek(to:)` before resuming exact playback or export.

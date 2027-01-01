@@ -10,11 +10,11 @@ conformance certificate.
 
 | Boundary | Behaviour |
 |---|---|
-| File input | Regular files up to 256 MiB for the CLI and memory open. Joined input shares the CLI budget. The callback reader indexes up to 1,400,000 units. |
+| File input | Memory open, paired descriptions and joined CLI inputs use a 256 MiB limit. Single-file CLI playback uses a seekable reader above this size. Up to 1,400,000 sync units for reader playback and one million for a full CLI inspection. |
 | Syntax | Up to 16,777,215 bytes per raw unit, 512 presentations or groups, 4,096 substreams and 16,384 routing entries. Nested structures have additional bounds. |
-| MP4 | One local clear AC-4 track, conventional or fragmented, up to one million track samples. No encrypted samples, external data references, composition offsets, compact sizes, speed changes or general track assembly. |
-| MPEG-TS | File-based 188-byte packet extraction by PID. Candidate detection examines payloads. No service selection from a programme map, clock recovery, decryption or live capture. |
-| Playback | A finite, stable, seekable input. One selected output format per handle. The worker can allocate and perform I/O. No deadline guarantee. |
+| MP4 | One local clear AC-4 track, conventional or fragmented, up to one million track samples. Conventional tracks support 4-, 8- and 16-bit compact sizes. Whole-file callbacks accept up to 64 MiB per `moov` or `moof` body and 256 MiB across these bodies, independent of media size. No encrypted samples, external data references, composition offsets, speed changes or general track assembly. |
+| MPEG-TS | Stable captures up to 64 GiB, using a 256 KiB read buffer. Select a PID or a programme with optional language from 188-, 192- or 204-byte packets. At most 16,384 service rows, 65,536 language entries and 256 MiB or one million sync frames of selected audio. No clock recovery, decryption, parity repair or live capture. |
+| Playback | A finite, stable, seekable input. One selected output format per handle. The worker can allocate and perform I/O. Up to eight optional exact snapshots per handle. Memory per snapshot depends on the stream. No deadline guarantee. |
 | WAV | Little-endian float32. Frame count is bounded by the RIFF size field. Wider speaker maps may need separate layout information. No RF64 or device output. |
 
 ## What can change the result
@@ -30,8 +30,10 @@ conformance certificate.
   have different semantics. Fast seek can leave an audible difference.
   Its error depends on earlier noise and envelope history. Use exact replay
   for a final export. No extra synthesis tail is appended at EOF.
-- **Channel tools.** The C interface selects dry channel output or a
-  speaker render. It does not expose every internal playback option.
+- **Channel tools.** The [player options](api.md#playback-controls) select a native
+  channel presentation, stereo fold or speaker render. DRC and stereo
+  folding require channel audio. The headphone DRC profile applies gain
+  without virtualizing the speakers.
   DRC mode signalling in the inspector does not imply an active profile.
   The stereo command uses the signalled preference when supported.
   Dialogue defaults for reserved angles are a recovery choice.

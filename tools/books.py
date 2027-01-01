@@ -371,7 +371,7 @@ def generate(offline, output):
     for rows in tables['sides'].values():
         for row in rows:
             books.extend(row)
-    output.mkdir(exist_ok=True)
+    output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as tmp:
         stage = Path(tmp)
         (stage/'tables.json').write_text(json.dumps(tables,sort_keys=True,allow_nan=False))

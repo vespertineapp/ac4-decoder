@@ -1,5 +1,5 @@
 #include "timeline.hpp"
-#include "toc.hpp"
+#include "packet_reader.hpp"
 #include "mix.hpp"
 #include <algorithm>
 #include <array>
@@ -54,104 +54,32 @@ struct Timeline::State {
     std::optional<VAC4Reader> reader;
     std::array<std::vector<uint8_t>,4> storage;
     void fetch(uint64_t offset,std::span<uint8_t> dest) const {
-        auto& r=*reader;
-        require(offset<=r.size && dest.size()<=r.size-offset,Error::truncated);
-        if (r.read_at(r.context,offset,dest.data(),dest.size())!=dest.size()) throw VAC4_IO;
+        detail::PacketReader(*reader).fetch(offset,dest);
     }
     Bytes packet(const Entry& e,unsigned slot=0) {
         if (!reader) return file.subspan(e.offset,e.size);
-        auto& data=storage.at(slot);
-        if (e.crc) {
-            const unsigned prefix=e.extended?7:4;
-            require(e.offset>=prefix);
-            data.resize(prefix+e.size+2);
-            fetch(e.offset-prefix,data);
-            const auto header=ac4::sync(data);
-            require(header.protectedByCRC && header.header==prefix && header.length==e.size);
-            return Bytes(data).subspan(prefix,e.size);
-        }
-        data.resize(e.size);
-        fetch(e.offset,data);
-        return data;
+        return detail::PacketReader(*reader).payload({e.offset,e.size,bool(e.crc),bool(e.extended)},
+                                                      storage.at(slot));
     }
     Frame firstToc(const Entry& entry) {
         if (!reader) return parse(packet(entry));
-        struct Header final : detail::ByteSource {
-            const State& state;
-            uint64_t base;
-            size_t cached=SIZE_MAX;
-            uint8_t value{};
-            Header(const State& source,uint64_t offset):state(source),base(offset) {}
-            uint8_t byteAt(size_t index) override {
-                if (index!=cached) {
-                    state.fetch(base+index,std::span(&value,1));
-                    cached=index;
-                }
-                return value;
-            }
-        } header(*this,entry.offset);
-        return detail::readToc(detail::Bits(header,entry.size),entry.size,nullptr);
+        return detail::PacketReader(*reader).toc(entry.offset,entry.size);
     }
     template<class Append>
     void scanReader(Append append) {
-        auto& r=*reader;
+        detail::PacketReader packets(*reader);
         std::optional<Frame> previous;
-        uint64_t offset=0;
-        unsigned tags=0;
-        for (unsigned i=0;r.sample_at?i<r.sample_count:offset<r.size;) {
-            uint32_t size=0;
-            bool crc=false,extended=false;
-            if (r.sample_at) {
-                if (r.sample_at(r.context,i,&offset,&size)!=1) throw VAC4_IO;
-            } else {
-                std::array<uint8_t,10> b{};
-                auto head=std::span(b);
-                fetch(offset,head.first(4));
-                if (b[0]=='I' && b[1]=='D' && b[2]=='3') {
-                    require(++tags<=65536,Error::limit);
-                    fetch(offset+4,head.subspan(4));
-                    require((b[3]==3 || b[3]==4) && b[4]!=255 &&
-                            !(b[5]&(b[3]==3?31:15)),Error::unsupported);
-                    unsigned length=0;
-                    for (unsigned k=6;k<10;++k) {
-                        require(b[k]<128);
-                        length=length*128+b[k];
-                    }
-                    require(length<=(16u<<20),Error::limit);
-                    require(length<=r.size-offset-10,Error::truncated);
-                    offset+=10+length;
-                    if (b[5]&16) {
-                        std::array<uint8_t,10> footer{};
-                        fetch(offset,footer);
-                        require(footer[0]=='3' && footer[1]=='D' && footer[2]=='I' &&
-                                std::equal(footer.begin()+3,footer.end(),b.begin()+3));
-                        offset+=10;
-                    }
-                    continue;
-                }
-                require(b[0]==0xac && (b[1]==0x40 || b[1]==0x41),Error::badSync);
-                crc=b[1]==0x41;
-                size=b[2]*256u+b[3];
-                offset+=4;
-                if (size==65535) {
-                    fetch(offset,head.first(3));
-                    size=(b[0]<<16)|(b[1]<<8)|b[2];
-                    offset+=3;
-                    extended=true;
-                }
-            }
-            require(size>=3 && size<=detail::frameLimit && offset<=r.size &&
-                    size+2*unsigned(crc)<=r.size-offset,Error::truncated);
+        while (auto packet=packets.next()) {
+            const auto [offset,size,crc,extended]=*packet;
             std::array<uint8_t,3> prefix{};
             fetch(offset,prefix);
             auto f=detail::readClock(prefix,previous?&*previous:nullptr);
+            require(offset<=SIZE_MAX,Error::limit);
             append(AccessUnit{size_t(offset),size,f.sequence,f.rate,f.baseHz,f.phase,
                               f.samples,0,f.independent,f.sourceChange});
             index.back().crc=crc;
             index.back().extended=extended;
             previous=std::move(f);
-            offset+=size+2*unsigned(crc);
-            ++i;
         }
     }
     void groupFrames(const Frame& firstHeader) {
@@ -236,6 +164,8 @@ struct Timeline::State {
     }
     std::unique_ptr<Cursor> work,checkpoint;
     std::vector<std::unique_ptr<Cursor>> anchors;
+    unsigned learnInterval{};
+    VAC4Progress stats{};
     Decoder initial;
     unsigned hz{},width{},warm{};
     uint32_t active{};
@@ -290,14 +220,14 @@ struct Timeline::State {
             index.push_back({duration,u.offset,u.size,u.samples,u.independent,u.discontinuity && !splice,u.phase,splice});
             duration+=u.samples;
         };
-        if (reader) {
+        if (reader && !w.readerMP4) {
             if (w.dsiStereo) {
                 auto* music=std::get_if<Music>(&initial);
                 require(music && reader->dac4 && reader->dac4_bytes,Error::stereoDescription);
                 music->selectDsiStereo(dac4(Bytes(reader->dac4,reader->dac4_bytes)));
             }
             scanReader(append);
-        } else if (w.forceRaw || rawPrefix(bytes)) {
+        } else if (!reader && (w.forceRaw || rawPrefix(bytes))) {
             require(!w.dsiStereo,Error::stereoDescription);
             auto scan=scanRaw(bytes,recover);
             if (!related.empty()) {
@@ -311,18 +241,16 @@ struct Timeline::State {
             }
             for (const auto& u:scan.frames) append(u);
         } else {
-            auto track=movie(bytes,w.sync);
+            auto track=reader?movieReader(*reader,w.sync):movie(bytes,w.sync);
             if (w.dsiStereo) {
                 auto* music=std::get_if<Music>(&initial);
                 require(music,Error::unsupported);
                 music->selectDsiStereo(track.info);
             }
-            std::optional<Frame> prior;
-            for (auto& s:track.samples) {
-                auto f=parse(bytes.subspan(s.offset,s.size),prior?&*prior:nullptr);
-                append({size_t(s.offset),s.size,f.sequence,f.rate,f.baseHz,f.phase,f.samples,
-                        0,f.independent,f.sourceChange});
-                prior=std::move(f);
+            for (const auto& s:track.samples) {
+                require(s.offset<=SIZE_MAX,Error::limit);
+                append({size_t(s.offset),s.size,s.sequence,track.info.rate,track.info.baseHz,
+                        s.phase,s.samples,0,s.independent,s.sourceChange});
             }
             edits=std::move(track.edits);
         }
@@ -347,6 +275,11 @@ struct Timeline::State {
                 duration+=count;
             }
         }
+        require(w.seekPoints<=8,Error::limit);
+        if (w.seekPoints) {
+            learnInterval=(unsigned(index.size())+w.seekPoints)/(w.seekPoints+1);
+            anchors.resize((index.size()-1)/learnInterval);
+        }
         work=std::make_unique<Cursor>(initial);
         if (w.headersOnly) {
             require(!recover && !w.skip && !w.drop && index.front().sync);
@@ -354,9 +287,13 @@ struct Timeline::State {
                 const auto& p=head.presentations.at(music->resolve(head));
                 require(p.enabled && !p.groups.empty(),Error::unsupported);
                 auto order=w.dsiStereo?detail::ChannelOrder(1):detail::dryOrder(head,p);
+                if (music->foldsToStereo()) {
+                    require(order.mode!=15,Error::unsupported);
+                    order=detail::ChannelOrder(1);
+                }
                 width=order.size;
                 mode=order.mode;
-                active=w.dsiStereo?3u:detail::activeColumns(head,p,order);
+                active=(w.dsiStereo || music->foldsToStereo())?3u:detail::activeColumns(head,p,order);
             } else {
                 auto& objects=std::get<ObjectProgram>(initial);
                 objects.renderPresentation(head);
@@ -384,7 +321,11 @@ struct Timeline::State {
     State(Bytes bytes,Decoder decoder,const Window& w,Bytes other):
         file(bytes),partner(other),initial(std::move(decoder)),recover(w.recover) {build(w);}
     State(const VAC4Reader& input,Decoder decoder,const Window& w):
-        reader(input),initial(std::move(decoder)),recover(false) {build(w);}
+        reader(input),initial(std::move(decoder)),recover(false) {
+        const auto status=detail::validateReader(&input,w.readerMP4?VAC4_MP4:VAC4_STREAM);
+        require(status==VAC4_OK,status==VAC4_LIMIT?Error::limit:Error::malformed);
+        build(w);
+    }
     void step() {
         auto& c=*work;
         const auto& e=index[c.next];
@@ -418,9 +359,16 @@ struct Timeline::State {
                     return a;
                 },c.decoder);
                 if (auto* music=std::get_if<Music>(&c.decoder);
-                    music && !music->playback && !music->reduced && !modeChanged) {
+                    music && music->preservesLayout() && !music->reduced && !modeChanged) {
                     auto next=music->mixedWidth?std::optional(music->mixedMode):
                         music->previous->groups[music->group].audio[0].channelMode;
+                    // A host may compact sparse carriers once at open. Never
+                    // route a later splice into a column it has discarded.
+                    if (active) {
+                        require(next && mode==next,Error::unsupported);
+                        require(detail::activeColumns(*music->previous,music->presentation(),
+                                detail::ChannelOrder(*next))==active,Error::unsupported);
+                    }
                     if (mode && mode!=next) modeChanged=true;
                     mode=next;
                 }
@@ -442,6 +390,16 @@ struct Timeline::State {
         }
         c.concealed=c.waiting;
         ++c.next;
+        ++stats.units_decoded;
+        // Checkpoints include the previous unit's PCM so an exact cut
+        // inside it can be satisfied without reading any later samples.
+        if (!approximate && learnInterval && c.next<index.size() && c.next%learnInterval==0) {
+            auto& anchor=anchors[c.next/learnInterval-1];
+            if (!anchor) {
+                anchor=std::make_unique<Cursor>(c);
+                ++stats.points_saved;
+            }
+        }
         // Save only a bounded, exact snapshot, including overlap and IIR memories.
         if (!approximate && (reader ? (c.next<index.size() && index[c.next].sync) : c.next%16==0)) {
             checkpoint.reset();
@@ -460,7 +418,10 @@ struct Timeline::State {
             consider(checkpoint);
             for (const auto& anchor:anchors) consider(anchor);
         }
-        if (best!=work.get()) work=std::make_unique<Cursor>(*best);
+        if (best!=work.get()) {
+            work=std::make_unique<Cursor>(*best);
+            if (best!=checkpoint.get()) ++stats.cache_hits;
+        }
         // Ordinary independent packets retain filter histories. Only
         // a source splice can be entered with a fresh synthesis state.
         if (reader && work->next<=target) {
@@ -482,6 +443,11 @@ Timeline::Timeline(std::vector<uint8_t> bytes,Decoder decoder,Window w,std::vect
 Timeline::Timeline(const VAC4Reader& reader,Decoder decoder,Window w):
     options(w),state(std::make_unique<State>(reader,std::move(decoder),w)) {}
 Timeline::~Timeline()=default;
+VAC4Progress Timeline::progress() const noexcept {
+    auto progress=state->stats;
+    progress.approximate=state->approximate;
+    return progress;
+}
 uint64_t Timeline::length() const {return state->duration;}
 unsigned Timeline::sampleRate() const {return state->hz;}
 unsigned Timeline::channelCount() const {return state->width;}
@@ -542,6 +508,8 @@ unsigned Timeline::buildSeekIndex(unsigned points) {
     auto& s=*state;
     const unsigned count=unsigned(s.index.size());
     const unsigned interval=(count+points)/(points+1);
+    s.learnInterval=0;
+    s.stats.points_saved=0;
     s.anchors.clear();
     if (points) {
         s.work=std::make_unique<Cursor>(s.initial);
@@ -551,6 +519,7 @@ unsigned Timeline::buildSeekIndex(unsigned points) {
         for (unsigned at=interval;at<count;at+=interval) {
             while (s.work->next<at) s.step();
             s.anchors.push_back(std::make_unique<Cursor>(*s.work));
+            ++s.stats.points_saved;
         }
     }
     s.warm=0;

@@ -1,20 +1,8 @@
-#include "movie_fixture.hpp"
+#include "movie_reader_fixture.hpp"
 using namespace test;
 namespace {
 Data fragmented(bool defaults) {
-    auto file=fixture();
-    auto range=[&](const char* a,const char* b){
-        return Data(file.begin()+field(file,a,-4),file.begin()+field(file,b,-4));
-    };
-    auto stbl=box("stbl",join({range("stsd","stsz"),box("stts",words({0,0})),
-        box("stsz",words({0,0,0})),box("stsc",words({0,0})),box("stco",words({0,0}))}));
-    auto minf=box("minf",join({range("smhd","stbl"),stbl}));
-    auto mdia=box("mdia",join({range("mdhd","minf"),minf}));
-    auto tkhd=box("tkhd",join({words({3,0,0,9}),Data(68)}));
-    auto trak=box("trak",join({tkhd,mdia}));
-    auto trex=box("trex",words({0,9,1,2048,0,65536}));
-    auto init=box("moov",join({trak,box("mvex",trex)}));
-    auto result=join({range("ftyp","mdat"),init});
+    auto result=fragmentInit(fixture());
     for (unsigned i=0;i<2;++i) {
         Writer w;
         w.prefix(0,13,2*i,0);
@@ -50,6 +38,23 @@ TEST(fragmented_movie) {
         }
     }
 }
+TEST(fragmented_reader_sparse_file) {
+    for (bool defaults:{true,false}) {
+        auto file=fragmented(defaults);
+        auto expected=movie(file);
+        // All moof bases and samples now lie above 4 GiB. The free box
+        // body is inaccessible even to the test reader.
+        MovieProbe p{file};
+        p.sparsePrefix();
+        auto actual=movieReader(p.reader());
+        CHECK(!p.escaped && actual.samples.size()==4 && p.transferred<p.bytes.size());
+        for (size_t i=0;i<4;++i) {
+            auto& s=actual.samples[i];
+            CHECK(s.offset==expected.samples[i].offset+p.split+p.gap);
+            CHECK(s.sequence==i && s.samples==2048 && s.independent==(i%2==0));
+        }
+    }
+}
 TEST(fragment_errors) {
     auto ok=fragmented(true);
     CHECK(movie(ok).samples.size()==4);
@@ -60,6 +65,8 @@ TEST(fragment_errors) {
                        Broken{"stsz",12,1}, Broken{"moof",-4,7}}) {
         auto bad=ok;
         set(bad,fault.name,fault.delta,fault.value);
+        MovieProbe p{bad};
+        rejects([&]{movieReader(p.reader());});
         try { rejects([&]{movie(bad);}); }
         catch (const std::exception&) {
             throw std::runtime_error(std::string("accepted damaged ")+fault.name+" field "+std::to_string(fault.delta));

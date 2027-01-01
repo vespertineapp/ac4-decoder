@@ -105,6 +105,10 @@ public:
         if (previous) throw Error::malformed;
         playback.emplace(tables,options,reduced);
     }
+    bool preservesLayout() const {
+        return !playback || (!playback->selection.stereo && !playback->selection.channels);
+    }
+    bool foldsToStereo() const {return playback && playback->selection.stereo.has_value();}
     const Metadata& metadata() const {
         if (!playback || !previous) throw Error::malformed;
         return playback->current();

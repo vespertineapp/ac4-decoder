@@ -34,7 +34,7 @@ jobs:
           ./consumer
           install/bin/ac4 --version
       - if: runner.os == 'macOS'
-        run: swift test -j 4
+        run: STAGEWEFT_FIXTURES="$PWD/build/offline-player/.build" swift test -j 4
       - name: Sanitizers and bounded fuzz run
         if: runner.os == 'Linux'
         env:

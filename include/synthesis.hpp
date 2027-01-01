@@ -8,14 +8,17 @@ namespace ac4 {
 class Synthesis {
     using Complex = std::complex<double>;
     struct Plan {
-        unsigned n;
+        unsigned n{},odd{};
         std::vector<double> left;
-        std::vector<Complex> shift, root;
+        std::vector<Complex> shift,root;
+        std::vector<uint16_t> order;
+        void build(unsigned length,double alpha);
+        void inverse(Complex* x) const noexcept;
     };
     unsigned full{}, previous{};
-    std::vector<Plan> plans;
-    std::vector<double> history, time;
-    std::vector<Complex> input, output;
+    std::span<const Plan> plans;
+    std::vector<double> history;
+    std::vector<Complex> output;
 public:
     Synthesis(unsigned frameLength, unsigned sampleHz);
     void reset() noexcept;

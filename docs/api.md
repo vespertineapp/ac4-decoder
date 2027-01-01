@@ -12,10 +12,15 @@ VAC4Status vac4_open(const uint8_t *input, size_t bytes, const char *tables,
                      const VAC4Options *options, VAC4Decoder **out);
 VAC4Status vac4_open_reader(const VAC4Reader *reader, const char *tables,
                             const VAC4Options *options, VAC4Decoder **out);
+VAC4Status vac4_open_mp4_reader(const VAC4Reader *reader, const char *tables,
+                                const VAC4Options *options, VAC4Decoder **out);
+VAC4Status vac4_open_playback(const VAC4Reader *reader, VAC4Input input,
+                              const char *tables, const VAC4Options *options,
+                              const VAC4Playback *playback, VAC4Decoder **out);
 void vac4_close(VAC4Decoder *decoder);
 ```
 
-Both opens index the source on the worker. The table directory is a
+All opens index the source on the worker. The table directory is a
 nonempty NUL-terminated path shorter than 4,096 bytes. Pass a valid
 `out` address. On success, close the returned handle once on the worker.
 Failure leaves `*out` null. Closing null is safe. An open can succeed
@@ -37,6 +42,36 @@ The callbacks run synchronously. Keep their state and underlying bytes stable
 until close. Do not reenter the handle. Depacketize transport data upstream.
 The reader accepts up to 1,400,000 units. See [blocks.c](../examples/blocks.c).
 
+`vac4_open_mp4_reader` takes a whole clear MP4. Set just `context`, `size`
+and `read_at`. The decoder interprets sample tables, fragments and edits.
+It reads bounded metadata, clock prefixes and the first TOC during open.
+Unrelated media bytes can stay on disk.
+
+`vac4_open_playback` adds a processing configuration to either reader.
+Choose `VAC4_MP4` for whole files and `VAC4_STREAM` for sync or demuxed
+inputs. Null playback options give the dry defaults.
+
+## Inspect before opening
+
+```c
+VAC4Status vac4_catalogue(const VAC4Reader *reader, VAC4Input input,
+                          VAC4Track *tracks, size_t capacity, size_t *count);
+```
+
+No tables are required. The catalogue describes the first TOC only.
+It does not validate frame CRCs, later payloads or playback support.
+A successful call writes up to `capacity` rows in TOC order and reports
+the **total** in `*count`, at most 512. Pass null and zero for a count
+only. Failure clears the count when supplied.
+
+Each row gives the index, version, number of groups, declared object
+count (excluding separate LFE) and first complete ASCII language tag,
+or an empty string. Test `VAC4_HAS_ID` before using `id`. An ID of zero
+is valid. Other bits distinguish enabled, multi-PID, pre-virtualized
+and alternative presentations, channel, direct and A-JOC components,
+associated audio, serialized language fragments and high sample rates.
+A presentation can have several component types.
+
 ## VAC4Options
 
 A null pointer selects zero defaults. The four fields are
@@ -46,7 +81,7 @@ index. Render width 0 preserves channels. Widths 6, 12 and 16 select speaker
 renders for object presentations. A nonzero byte ceiling bounds the entire
 decoded length, independently of the bounded working window.
 
-Both opens check the selected presentation in the first frame’s table of
+All opens check the selected presentation in the first frame’s table of
 contents (TOC). A speaker render requires at least one direct object or
 A-JOC group. A channel bed can accompany it. A channel-only selection
 returns `VAC4_UNSUPPORTED` at open for any render width, even if the
@@ -55,15 +90,12 @@ audio. Fractional transmissions use the first fragment’s TOC. Assembly,
 payload and metadata checks, and changes in later frames can still fail
 during preparation or decoding.
 
-To enumerate a valid source, start at index zero and increment the index
-even when a presentation is unsupported. Both opens return `VAC4_RANGE`
-at the first index beyond the TOC, including zero for an empty TOC.
-An existing disabled presentation or incompatible render returns
-`VAC4_UNSUPPORTED`. Handle input errors separately.
-
-The C options take an index only. The CLI also accepts `--id`. A missing
-ID maps to `VAC4_RANGE`. An ID with only disabled matches or multiple
-enabled matches is unsupported. An ID is a label and need not be contiguous.
+By default `presentation_index` selects a TOC position. With
+`VAC4_BY_ID` in **playback** flags the same field selects a signalled
+ID on each frame, even if its position changes. An absent index or ID
+gives `VAC4_RANGE`. A disabled selection, ambiguous enabled ID or
+incompatible render gives `VAC4_UNSUPPORTED`. The DSI stereo override
+requires selection by index.
 
 Combine flags with bitwise OR.
 
@@ -73,6 +105,30 @@ Combine flags with bitwise OR.
 | `VAC4_DSI_STEREO` | Use a matching version 1 stereo description with index and render width zero |
 | `VAC4_LINEAR_POWER` | Interpolate squared gains during object movement. Requires a render width. |
 | `VAC4_DEFAULT_PAN` | Substitute default positions for reserved dialogue angles in channel mixes |
+
+## Playback controls
+
+Zero-initialize `VAC4Playback`. These flags belong to `playback.flags`,
+separate from `options.flags`. Unused fields must stay zero.
+
+| Flag or field | Effect |
+|---|---|
+| `VAC4_BY_ID` | Follow the signalled presentation ID. |
+| `VAC4_STEREO` | Fold channels. Set `stereo_method` to 0 for the signalled choice, 1 for left/right, 2 for matrix or 3 for weighted matrix. |
+| `VAC4_LEVEL` | Apply `target_db` between −64 and 0, using signalled dialogue level. |
+| `VAC4_REAL_TIME` | Apply real-time loudness correction where signalled. |
+| `VAC4_DYNAMICS` | Apply a matching channel compression profile. Add `VAC4_HEADPHONES` for the headphone profile. |
+| `VAC4_OBJECT_TARGET` | Select `object_target`, a zero-based target on a speaker render. |
+| `enhancement_db` | Request 0 to 12 dB of dialogue enhancement, subject to stream limits. |
+| `dialogue_db` | Adjust separate dialogue from −96 to +12 dB. |
+| `associated_db` | Adjust associated audio from −96 to 0 dB. |
+| `seek_points` | Choose 0–8 additional exact states during ordinary playback. |
+
+Stereo and dynamic compression require channel output. Channel processing
+loads the generated `metadata` file. Controls depend on the presentation
+and do not extract dialogue from an arbitrary mix. A target of −30 for a
+programme signalling −24 halves its amplitude on the binary gain scale.
+Output is unclipped. Check downstream headroom after boosting gains.
 
 ## Query the output
 
@@ -110,8 +166,9 @@ front or back slots. A channel mix can move that pair or fill a column
 from another element. The mask includes possible pan destinations when
 the angles depend on payload metadata. A stereo override sets both bits.
 An object render sets all target bits, even if an object never reaches
-a particular speaker. The snapshot does not track later source changes.
-Reopen at a known layout change to inspect the new selection.
+a particular speaker. A later change to the native channel mode or active set stops
+preparation with `VAC4_UNSUPPORTED` so a compacted host layout cannot
+discard a new speaker. Reopen at a known layout change.
 
 For mode 12 with presence 7 the mask is `0xE7F`. Keep the 12-float stride
 and route columns 0–6 and 9–11. Back left and right occupy native columns
@@ -165,6 +222,20 @@ fields are 32-bit unsigned. Use `VAC4_DEFAULT_PREROLL` (8) or supply a
 minimum. Zero selects the nearest usable independent unit. An earlier
 splice or file start may shorten the history. Sparse sync points may
 lengthen it. If priming fails, explicitly reposition before retrying.
+
+## Replay accounting
+
+`vac4_progress(decoder, &progress)` reports the output cursor in
+`position`, the `approximate` flag, cumulative `units_decoded`
+(including previews and replay), `points_saved` and `cache_hits`.
+A hit counts a restore from a learned state. A ready PCM read and the
+ordinary rolling checkpoint do not count as hits.
+
+The worker spaces snapshots over the coded timeline, before edits, and
+learns them only when an exact traversal reaches each boundary. They
+retain the previous unit’s PCM, overlap, gain, filter and resampler
+history. The memory cost depends on the presentation. A cold exact
+seek can still require replay from the start. Reset keeps exact states.
 
 ## Status codes
 

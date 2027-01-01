@@ -4,6 +4,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* SwiftPM defines SWIFT_PACKAGE for downstream C and C++ sources too.
+   Direct includes must take the same path as importing the CAC4 module. */
+#if defined(SWIFT_PACKAGE) && !defined(STAGEWEFT_EMBEDDED)
+#define STAGEWEFT_EMBEDDED 1
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -66,6 +72,44 @@ typedef struct {
 
 VAC4Status vac4_open_reader(const VAC4Reader *reader, const char *tables,
                             const VAC4Options *options, VAC4Decoder **out);
+/* Whole, clear MP4. Only context, size and read_at may be set. The
+   decoder owns demux, sync validation and the edited playback clock. */
+VAC4Status vac4_open_mp4_reader(const VAC4Reader *reader, const char *tables,
+                                const VAC4Options *options, VAC4Decoder **out);
+
+/* First TOC, in bitstream order. Inspection needs no numeric tables.
+   Returns the total number of entries in count, writing at most capacity.
+   Pass NULL with capacity 0 for a count. No synthesis or CRC verification. */
+typedef enum { VAC4_STREAM = 0, VAC4_MP4 = 1 } VAC4Input;
+enum {
+    VAC4_ENABLED = 1, VAC4_MULTIPID = 2, VAC4_PREVIRTUALIZED = 4,
+    VAC4_ALTERNATIVE = 8, VAC4_CHANNELS = 16, VAC4_DIRECT = 32,
+    VAC4_AJOC = 64, VAC4_ASSOCIATED = 128, VAC4_HAS_ID = 256,
+    VAC4_LANGUAGE_FRAGMENT = 512, VAC4_HSF = 1024
+};
+typedef struct {
+    uint32_t index, id, version, flags;
+    uint32_t groups, objects; /* direct and A-JOC outputs excluding separate LFE */
+    char language[64]; /* first complete ASCII tag or empty */
+} VAC4Track;
+VAC4Status vac4_catalogue(const VAC4Reader *reader, VAC4Input input,
+                          VAC4Track *tracks, size_t capacity, size_t *count);
+
+/* Optional processing on the worker. Zero initialization preserves dry
+   playback. BY_ID interprets presentation_index as a signalled ID.
+   STEREO folds a channel programme using stereo_method (0 = signalled).
+   Compression and headphone profiles are channel-only. */
+enum {
+    VAC4_BY_ID = 1, VAC4_STEREO = 2, VAC4_LEVEL = 4, VAC4_REAL_TIME = 8,
+    VAC4_DYNAMICS = 16, VAC4_HEADPHONES = 32, VAC4_OBJECT_TARGET = 64
+};
+typedef struct {
+    uint32_t flags, stereo_method, object_target, seek_points;
+    double target_db, enhancement_db, dialogue_db, associated_db;
+} VAC4Playback;
+VAC4Status vac4_open_playback(const VAC4Reader *reader, VAC4Input input,
+                              const char *tables, const VAC4Options *options,
+                              const VAC4Playback *playback, VAC4Decoder **out);
 /* Worker only. The memory convenience entry copies compressed input
    during open. Supports raw and MP4 including edits. Both entries
    index headers without synthesizing PCM. Payload errors can surface
@@ -73,7 +117,12 @@ VAC4Status vac4_open_reader(const VAC4Reader *reader, const char *tables,
    On failure *out is NULL. Close once, off the audio thread. */
 VAC4Status vac4_open(const uint8_t *input, size_t bytes, const char *tables,
                      const VAC4Options *options, VAC4Decoder **out);
+void stageweft_close(VAC4Decoder *decoder);
+#ifdef STAGEWEFT_EMBEDDED
+static inline void vac4_close(VAC4Decoder *decoder) { stageweft_close(decoder); }
+#else
 void vac4_close(VAC4Decoder *decoder);
+#endif
 
 /* Single consumer per handle. Queries and cursor movement allocate
    nothing and perform no I/O. */
@@ -98,8 +147,25 @@ VAC4Status vac4_decode_block(VAC4Decoder *decoder, float *output,
                              size_t capacity, size_t *frames_read);
 /* Positions count frames. Seeking to the end is valid. An invalid
    position leaves the cursor unchanged. Reset seeks to zero. */
+VAC4Status stageweft_seek(VAC4Decoder *decoder, uint64_t position);
+#ifdef STAGEWEFT_EMBEDDED
+static inline VAC4Status vac4_seek(VAC4Decoder *decoder, uint64_t position) {
+    return stageweft_seek(decoder, position);
+}
+#else
 VAC4Status vac4_seek(VAC4Decoder *decoder, uint64_t position);
+#endif
 VAC4Status vac4_reset(VAC4Decoder *decoder);
+
+/* Exact decoder states are learned lazily. No speculative decode. */
+typedef struct {
+    uint64_t position;
+    uint64_t units_decoded;  /* includes replay and preview work */
+    uint64_t cache_hits;     /* restores of learned exact states */
+    uint32_t points_saved;
+    uint32_t approximate;
+} VAC4Progress;
+VAC4Status vac4_progress(const VAC4Decoder *decoder, VAC4Progress *progress);
 
 enum { VAC4_DEFAULT_PREROLL = 8 };
 typedef struct {

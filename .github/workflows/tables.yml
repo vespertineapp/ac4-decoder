@@ -16,3 +16,10 @@ jobs:
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DAC4_TABLES="$PWD/.build"
       - run: cmake --build build -j 4
       - run: ctest --test-dir build --output-on-failure
+      - name: Exercise Swift with both sets of generated signals
+        run: |
+          export AC4_FIXTURES="$PWD/build/.build"
+          for source in etsi offline; do
+            export STAGEWEFT_FIXTURES="$PWD/build/$source-player/.build"
+            swift test -j 4 --scratch-path build/swift --disable-build-manifest-caching
+          done

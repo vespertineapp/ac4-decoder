@@ -3,6 +3,11 @@
 #include <random>
 #include <cmath>
 using namespace test;
+// Keep the by-value MixInfo in its own frame. With Clang ASan at -O1 the
+// exception path can leave its argument space on the stack until the loop exits.
+[[gnu::noinline]] static Metadata parseMatrix(Bytes bytes,unsigned mode,unsigned presence) {
+    return presentationMetadata(bytes,mode,{},1,presence);
+}
 TEST(custom_matrix) {
     std::mt19937 rng(127);
     for (unsigned mode=11;mode<=14;++mode) for (unsigned p=0;p<16;++p) {
@@ -25,8 +30,7 @@ TEST(custom_matrix) {
                 if (target<3 && back) w.put(3,0);
             }
             w.put(8,0);
-            auto parse=[&](Bytes x) {return presentationMetadata(x,mode,{},1,p);};
-            auto m=parse(w.data);
+            auto m=parseMatrix(w.data,mode,p);
             CHECK(m.end==w.count);
             unsigned n=11+2*screen+low;
             std::vector<float> input(n);
@@ -43,12 +47,12 @@ TEST(custom_matrix) {
                 if (target==1) CHECK(out[5]==(tops==3?9:tops==2?10:8));
                 if (target==3 && tops==3) CHECK(out[5]==16);
             }
-            for (size_t i=0;i<w.data.size();++i) rejects([&]{parse(Bytes(w.data).first(i));});
+            for (size_t i=0;i<w.data.size();++i) rejects([&]{parseMatrix(Bytes(w.data).first(i),mode,p);});
             for (unsigned j=0;j<64;++j) {
                 auto d=w.data;
                 if (j<w.count) d[j/8]^=128>>(j%8);
                 else for (auto& v:d) v=uint8_t(rng());
-                try {customMix(input,mode,parse(d).mix,ChannelTarget(target));} catch(Error) {}
+                try {customMix(input,mode,parseMatrix(d,mode,p).mix,ChannelTarget(target));} catch(Error) {}
             }
         }
     }

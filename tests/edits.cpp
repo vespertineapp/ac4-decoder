@@ -1,4 +1,4 @@
-#include "movie_fixture.hpp"
+#include "movie_reader_fixture.hpp"
 #include <random>
 using namespace test;
 namespace {
@@ -18,6 +18,9 @@ TEST(single_edit_duration) {
         auto bytes=withEdit(v1,rate,rate==3?650:130,95);
         auto m=movie(bytes);
         CHECK(m.edit && m.edit->start==130 && m.edit->length==4560);
+        MovieProbe p{bytes};
+        auto read=movieReader(p.reader());
+        CHECK(read.edit && read.edit->start==130 && read.edit->length==4560);
         for (size_t k=0;k<bytes.size();++k) rejects([&]{movie(Bytes(bytes).first(k));});
         auto fast=bytes;
         set(fast,"elst",v1?28:20,131072);
@@ -56,6 +59,10 @@ TEST(edit_sequence_bounds) {
     for (bool wide:{false,true}) {
         auto d=make(wide,1200,3);
         auto m=movie(d);
+        MovieProbe p{d};
+        auto read=movieReader(p.reader());
+        CHECK(read.edits.size()==3 && read.edits[0].empty && read.edits[1].start==1200 &&
+              read.edits[2].start==7 && read.edits[2].length==240);
         CHECK(!m.edit && m.edits.size()==3 && m.edits[0].empty);
         CHECK(m.edits[0].length==144 && !m.edits[1].empty);
         CHECK(m.edits[1].start==1200 && m.edits[1].length==1056 && m.edits[2].start==7);

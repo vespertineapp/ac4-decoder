@@ -46,8 +46,10 @@ The inspector walks I annex G frames and applies the TOC timing above. A synthet
 ## Movie sample tables
 
 - src/movie.cpp and tests/movie_fixture.hpp implement the non-fragmented track subset of I E.1–E.4 and II E.1–E.5. II p.222, table E.1, was checked visually for both allowed index 3 clocks and the two rates that require 240,000 ticks per second. The MP4 sample is the raw frame without the annex G header. Frame rate, sampling rate, bitstream version and sync state must agree. Sample entry channel count and sample rate are ignored per II E.4.
-- The ETSI annexes refer to ISO/IEC 14496-12 for ordinary box layouts. That separate document is absent. The base box, full box and sample-table code uses general container knowledge, tested with generated files only. This is a media-time reader. It does not apply edit lists, infer encoder delay or provide presentation-time seeking. It accepts only local data references. Reject competing tracks or descriptions rather than choosing a mix.
+- The ETSI annexes refer to ISO/IEC 14496-12 for ordinary box layouts. That separate document is absent. The base box, full box and sample-table code uses general container knowledge. Only local data references and a single clear AC-4 track and description are supported. The index retains media time. Timeline applies rate-one edit lists and empty edits to translate playback positions, without inferring an encoder delay.
 - Tests in tests/movie.cpp use minimal box trees, omitted unrelated headers, two chunks with a one-byte gap, both widths of chunk offset, extended box lengths, explicit and default sizes, two clock scales and inconsistent tables. These are structural fixtures, with synthetic TOCs and uninterpreted payloads.
+- Conventional tracks can use a compact `stz2` size table in place of `stsz`. Read four-bit entries high nibble first with zero padding for an odd count, or eight- and sixteen-bit entries in file order. Require exactly the declared extent and feed the expanded sizes into the same chunk and media-range checks. This interpretation uses general container knowledge and generated cases in tests/movie_reader.cpp.
+- For a complete MP4 callback source, sample offsets and fragment bases remain absolute even when a box body is read into a separate buffer. In the supported header versions, the largest clock prefix occupies 2 + 10 + 1 + 3 + 2 + 1 + 4 + 1 = 24 bits (I 4.2.3.1, II 6.2.1.1). Read three bytes per sample for indexing and parse the first TOC for selection. A catalogue request checks the first clock only. Later TOCs are read at decode time. Tests place an unreadable 4 GiB interval inside `mdat` or before the fragments and exercise short reads and clocks on both sides of the inspection boundary.
 
 ## Payload bounds and efficient frame rates
 
@@ -58,7 +60,7 @@ The inspector walks I annex G frames and applies the TOC timing above. A synthet
 
 ## Inverse transform and switching
 
-- include/synthesis.hpp and src/synthesis.cpp implement I 5.5 and 6.2.7. Checked rendered pp.186–190 for the signs, indices, window definition and table 186. Use an original, positive-exponent mixed-radix FFT (2, 3, 5). The negative signs on both rotations cancel. Allocate all plans and history on construction. Reject invalid sizes and non-finite or out-of-float-range spectral inputs before changing state.
+- include/synthesis.hpp and src/synthesis.cpp implement I 5.5 and 6.2.7. Checked rendered pp.186–190 for the signs, indices, window definition and table 186. Use an original, positive-exponent mixed-radix FFT (2, 3, 5). The negative signs on both rotations cancel. Construct immutable plans once on demand and keep each channel’s history independent. See [the kernel comparison](dsp.md). Reject invalid sizes and non-finite or out-of-float-range spectral inputs before changing state.
 - Pseudocodes 62–64 divide by N before adding windows. The example on pp.190–191 mentions a factor of two. Doubling just the incoming half violates alias cancellation. The implementation follows the equations, with an analysis transform scaled by two for round trips. See [full scale](#full-scale-and-the-detector) for the independent level checks.
 - The KBD denominator includes p=N while the kernel domain is printed as p<N. Extending the symmetric kernel by its endpoint makes the squared overlapping window values sum to one. The local right-half index in step 6 is interpreted relative to N in the definition on p.189, giving the reflected left half. For unequal blocks the shorter taper is centered and the padding uses the previous or current length as appropriate. Clear unused history beyond the delayed half to prevent stale samples after lengthening.
 - tests/synthesis.cpp integrates the Bessel kernel by quadrature independently of the implementation's power series. It checks the direct cosine basis for every size and rate in table 186, then performs direct analysis of impulses and tones across unequal blocks. The tests exercise synthesis in isolation and do not establish codec output quality.
@@ -197,6 +199,8 @@ src/metadata.cpp follows I 4.2.14.1–4 and 4.3.12, II 6.2.2.3, 6.2.7, 6.2.9 and
 Checked I pp.108–111, 115, 117, 258, 271 visually. Use 2 raised to gain divided by six for dB2 and ordinary amplitude ratios for plain dB, including LFE. I 6.2.17 tables 217–219 use speaker identifiers. Translate to decoder order before summation. Method 0 with no preferred method falls back to LoRo. Include the stated +1.8 and −3.2 dB crossfeed factors in method 3. Coefficient levels in tables 149 and 149a are rounded quarter-octaves. Compute the exact binary factors. No peak normalization or limiter is inferred.
 
 ### Dynamics
+For single-stream controls the player holds the first available programme gain over the filter priming interval. This is a host policy for the missing earlier value. It avoids an initial level step when the first control packet becomes due. DRC and dialogue processing still wait for their scheduled packet. The generated mono case in tests/offline/player.cpp checks the complete waveform, including the first nonzero sample, against the unprocessed signal with a −6 dB2 adjustment and centre fold.
+
 src/dynamics.cpp follows I 4.2.14.5–10, 4.3.13, 5.7.9 and II table 69, with I annex A.62 prefix offset. Verified I pp.124, 127–130 and 257. tools/books.py generates the default profiles from the pinned I PDF. Apply table 75's references along subframe, band and group axes in that order. Table 169's subframe duration determines update boundaries. Direct dB2 gains use binary conversion. For curves, use the explicit base-ten conversion on I p.256. The implementation accepts a supplied level in dB relative to dialnorm, measured before enhancement. Compare current and stored levels in dB to implement the attack and release power ratios. Use the old smoothed value to avoid a circular definition. Use reset on the first slot only. Treat a missing gain packet as no direct gain. Keep a configured curve until it is replaced or an independent frame resets it. Repeated configurations share parameters and have separate gain fields per table 74. No DRC grouping for isolated 3.0 is given in table 168.
 
 ### Dialogue enhancement
@@ -611,10 +615,17 @@ II annex D.2.1–4 and I annex G define the sync payload, packet boundary,
 private stream identifier, permissible grouping and buffer bound. As
 with the ISO media reader, the conventional transport and PES headers
 use general container knowledge. No external multiplexing specification
-or descriptor registry was available. The candidate list reports PIDs
-of clear private streams starting with AC40 or AC41. It does not identify
-services, parse a program map, validate the application descriptor or
-combine PIDs. Always select a PID explicitly before extraction. Require
+or descriptor registry was available. The independent packet writer
+in tests/ts.cpp models 188-byte transport packets, also wrapped in a
+four-byte M2TS timestamp prefix or a 16-byte outer parity suffix. The
+outer bytes do not participate in payload or duplicate comparisons.
+The file reader caches at most 256 KiB per pass and retains its own
+previous packet per active PID. The reader fixture places a split PMT
+and duplicate PES on opposite sides of successive cache refills and
+locates a small sync stream above the former whole-file ceiling.
+The candidate list reports PIDs of clear private streams starting with
+AC40 or AC41, even in captures with no usable programme information.
+Require
 complete consecutive payload packets, declared nonzero packet sizes,
 a whole number of sync frames per PES, valid frame extents, CRC where
 present and a readable TOC. A repeated identical transport packet adds
@@ -627,6 +638,28 @@ Presentation timestamps, clock recovery and live input remain outside
 this diagnostic extraction. The independent packet writer exercises
 all first fragment sizes including a split PES header, adaptation-only
 packets, duplicate and interleaved PIDs, and multiple sync frames.
+
+The service index uses general MPEG-2 Systems and DVB signalling
+knowledge, tested with synthetic sections. On PID 0, assemble the
+current programme association table across all section numbers in one
+version. Programme 0 refers to network information. For each numbered
+programme require its map on the indicated PID and a matching
+table_id_extension. Check the section CRC-32/MPEG-2 residue including
+the transmitted word, using polynomial 0x04c11db7 and initial value
+0xffffffff. The fixture generator instead divides a complemented
+leading word and zero-extended message by the full polynomial.
+
+The map reports private PES entries (stream type 0x06) with an observed
+sync prefix, a DVB extension descriptor (0x7f, extension 0x15), or
+the registration bytes `AC-4`. The descriptor markers are evidence
+only. Do not use the embedded TOC or assume that a declared PID carries
+usable audio. Language descriptor 0x0a records belong to the elementary
+stream. They do not identify individual AC-4 presentations. Programme
+selection requires a unique observed payload matching the requested
+programme and optional language. A changed association or AC-4 route
+makes the capture ambiguous. A direct PID selection remains possible.
+No service name decoding, parity correction or automatic PID switching
+is attempted.
 
 ### Reserved dialogue pan codes
 

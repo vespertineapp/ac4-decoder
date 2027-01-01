@@ -5,9 +5,85 @@ against continuous decoding. An approximate cut is compared with the same
 samples reached from the beginning. A cross-decoder comparison requires
 a known speaker order, clock and level.
 
-The reference is an existing decoder, used only as a black box. The
-measurements use its output. No reference code, media or PCM is included.
+The cross-decoder comparisons use an existing decoder as a black box.
+No reference code, media or PCM is included.
 All results are numerical. There has been no listening test.
+
+## Stageweft offline checks
+
+The [offline test build](build.md#inspect-without-tables) generates
+test signals, a fixed-width alphabet and a simplified filter. These
+measurements exercise scheduling, routing and DSP. A separate run with
+the ETSI data is needed to test ordinary AC-4 recordings.
+
+| Check | Input and prediction | Result on Linux |
+|---|---|---|
+| [Exact seeks](../tests/offline/player.cpp) | After playing 42 units of 2,048 samples, request 32 samples ending at units 36, 30, 24, 18, 12 and 6. | With the ordinary checkpoint, 126 units replayed. With six learned states, zero units replayed and no source reads. Both matched every sample. |
+| [MP4 offsets](../tests/controls.py) | Put a 4 GiB hole in the media box before the audio, move the sample table with it and retain a 73-sample trim. | JSON, verification and both seeked WAV exports matched the small file byte for byte. The 4,096 exported mono samples also matched the raw stream. |
+| [Controls](../tests/controls.py) | Select speaker and headphone profiles in turn for the same programme. Test a separate stream with a 6 dB dialogue limit. | The selected DRC mode halved amplitude. Requests for 6 and 12 dB of enhancement produced identical output at the limit. |
+| [Synthesis kernels](dsp.md) | Compare pre-change and current transforms on a deterministic sequence. | 7,881,088 bytes matched on each portable compiler build. See the kernel notes for flags, rounding and CPU timings. |
+
+The seek example deliberately hits saved boundaries. Arbitrary positions
+still need replay from the nearest usable state. The same test suite
+compares 35 pseudorandom cuts on each of two clocks with continuous
+playback, including the final short read when a cut reaches EOF.
+
+## Stageweft checks with ETSI data
+
+On x86-64 Linux the [pinned editions](build.md#generate-the-numeric-data)
+yielded 282 arrays. All 13 CTest groups passed in release mode, including
+153 synthesis cases. The instrumented runs covered the same groups with
+AddressSanitizer and UndefinedBehaviorSanitizer. The playback tests repeated
+the seek, MP4 and control checks above using the published codebooks and
+filters. All nine Swift tests passed with each set of player signals.
+
+Vespertine's `ajoc-move.ac4` test signal carries eight A-JOC objects and
+a separate LFE. Its SHA-256 is
+`2cfbc27fa8f4a5912ecc5088358caff10b5e03580c43b7ce0a20fb9115f261d6`.
+After the [full build](build.md#test-the-signal-path), run these commands
+with Vespertine checked out beside this repository.
+
+```sh
+scene=../Vespertine/Packages/VespertineKit/Tests/VespertineAudioTests/Fixtures/Formats/ajoc-move.ac4
+for room in 5.1 7.1.4 9.1.6; do
+  for fade in linear-gain linear-power; do
+    build/ac4 verify "$scene" --id 0 --layout "$room" --fade "$fade" --seek-points 6
+  done
+done
+VESPERTINE_STAGEWEFT_TABLES="$PWD/.build" python3 ../Vespertine/scripts/check-stageweft.py
+```
+
+Each of the six renders produced 30,720 frames at 48 kHz with zero
+concealment. The C reader's 997-frame blocks matched the WAV bytes after
+matching speakers by role. A 997-frame cut starting at 15,300 also matched
+continuous playback. In both height layouts the top back right feed
+began at sample 15,360. The twelve common feeds agreed sample for sample.
+
+These are linear RMS levels in 2,048-sample windows with `linear-gain`.
+They use the unscaled float output.
+
+| First sample | Centre | Top back right |
+|---:|---:|---:|
+| 8,192 | 0.04246 | 0 |
+| 14,336 | 0.03467 | 0.01732 |
+| 20,480 | 0 | 0.04246 |
+
+The portable Vespertine check reads the player's planar output in both
+height layouts. It checks speaker order, level ranges, silent feeds,
+move onset and the seek across the transition. This check ends at the
+worker output, before Core Audio or any playback device.
+
+The same scene also travelled through generated containers. Two PIDs
+carried the sync frames with and without CRCs in 188-, 192- and 204-byte
+packets. All 18 full renders matched the raw render in the corresponding
+room. A continuity gap stopped the affected PID while the other remained
+playable. In both height layouts, conventional and fragmented MP4s and
+a sparse MP4 with 64-bit chunk offsets matched the raw scene. A 21,801-frame
+edit starting at sample 437 matched the corresponding slice. These are
+comparisons between input paths of the same decoder.
+
+The recording comparisons below are the original project's baseline.
+They have not been repeated for these Stageweft changes.
 
 ## Exact output and coverage
 

@@ -1,0 +1,183 @@
+#include "check.hpp"
+#include "vespertine_ac4.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <memory>
+#include <random>
+using namespace test;
+namespace {
+using Handle=std::unique_ptr<VAC4Decoder,decltype(&vac4_close)>;
+struct Source {
+    Data bytes;
+    size_t reads{},limit=SIZE_MAX;
+    explicit Source(const char* name) {
+        std::ifstream file(std::string(".build/")+name,std::ios::binary);
+        CHECK(file);
+        bytes.assign(std::istreambuf_iterator<char>(file),{});
+    }
+    static size_t read(void* context,uint64_t at,uint8_t* dst,size_t n) {
+        auto& s=*static_cast<Source*>(context);
+        if (++s.reads>s.limit || at>s.bytes.size() || n>s.bytes.size()-at) return 0;
+        std::memcpy(dst,s.bytes.data()+at,n);
+        return n;
+    }
+    VAC4Reader reader() {return {this,bytes.size(),read,0,nullptr,nullptr,0};}
+    Handle open(VAC4Playback p={},VAC4Options options={}) {
+        auto io=reader();
+        VAC4Decoder* d=nullptr;
+        auto status=vac4_open_playback(&io,VAC4_STREAM,".build",&options,&p,&d);
+        CHECK(status==VAC4_OK && d);
+        return Handle(d,vac4_close);
+    }
+};
+VAC4Progress progress(const Handle& h) {
+    VAC4Progress p{};
+    CHECK(vac4_progress(h.get(),&p)==VAC4_OK);
+    return p;
+}
+std::vector<float> decode(const Handle& h,unsigned channels) {
+    VAC4Info info{};
+    CHECK(vac4_describe(h.get(),&info)==VAC4_OK && info.channels==channels && info.sample_rate==48000);
+    std::vector<float> out(info.frames*channels);
+    size_t got=0;
+    CHECK(vac4_decode_block(h.get(),out.data(),out.size(),&got)==VAC4_OK && got==info.frames);
+    CHECK(std::all_of(out.begin(),out.end(),[](float v){return std::isfinite(v);}));
+    CHECK(std::any_of(out.begin(),out.end(),[](float v){return v!=0;}));
+    CHECK(progress(h).position==info.frames);
+    return out;
+}
+}
+
+TEST(learned_exact_cuts_and_preview_isolation) {
+    for (auto path:{"mono-13","mono-3"}) {
+        Source s(path);
+        auto truth=decode(s.open(),1);
+        VAC4Playback p{};
+        p.seek_points=6;
+        auto h=s.open(p);
+        auto d=h.get();
+        CHECK(!progress(h).points_saved && !progress(h).units_decoded);
+        VAC4SeekResult preview{};
+        CHECK(vac4_seek_fast(d,truth.size()/2,12,&preview)==VAC4_OK);
+        CHECK(progress(h).approximate && !progress(h).points_saved);
+        CHECK(vac4_reset(d)==VAC4_OK && !progress(h).approximate);
+        CHECK(decode(h,1)==truth);
+        CHECK(progress(h).points_saved==6);
+        // Each anchor stores overlap and previous PCM after 6 units.
+        // Frame 17 is in the third anchor. The ready read does no I/O.
+        const auto at=path==std::string("mono-13")?17*2048u:27228u;
+        size_t before=s.reads,got=9;
+        CHECK(vac4_seek(d,at)==VAC4_OK && vac4_prepare(d,512)==VAC4_OK);
+        CHECK(s.reads==before && progress(h).cache_hits==1);
+        float block[997];
+        CHECK(vac4_read_ready(d,block,997,&got)==VAC4_NOT_READY && !got && progress(h).position==at);
+        CHECK(vac4_read_ready(d,block,512,&got)==VAC4_OK && got==512 && s.reads==before);
+        CHECK(std::equal(block,block+512,truth.begin()+at));
+        std::mt19937 rng(9);
+        for (unsigned i=0;i<35;++i) {
+            const size_t pos=rng()%truth.size();
+            CHECK(vac4_seek(d,pos)==VAC4_OK);
+            CHECK(vac4_decode_block(d,block,997,&got)==VAC4_OK && got==std::min<size_t>(997,truth.size()-pos));
+            CHECK(std::equal(block,block+got,truth.begin()+pos));
+            CHECK(std::all_of(block+got,block+997,[](float v){return v==0;}));
+        }
+        CHECK(vac4_reset(d)==VAC4_OK);
+        s.limit=s.reads+1;
+        CHECK(vac4_prepare(d,65536)==VAC4_IO && progress(h).position==0);
+        CHECK(vac4_read_ready(d,block,997,&got)==VAC4_NOT_READY && !got);
+        s.limit=SIZE_MAX;
+        CHECK(decode(h,1)==truth);
+    }
+}
+
+TEST(controls_match_declared_loudness_and_mono_fold) {
+    Source s("mono-13");
+    auto truth=decode(s.open(),1);
+    VAC4Playback p{};
+    p.flags=VAC4_LEVEL|VAC4_STEREO;
+    p.target_db=-30; // -24 dB programme, -6 dB correction
+    auto h=s.open(p);
+    CHECK(vac4_active_columns(h.get())==3 && vac4_speaker(h.get(),1)==VAC4_RIGHT);
+    auto out=decode(h,2);
+    for (unsigned i=0;i<truth.size();++i) {
+        CHECK(out[i*2]==out[i*2+1]);
+        CHECK(std::abs(out[i*2]-truth[i]*std::sqrt(.5)*.5)<1e-10);
+    }
+    p.flags=VAC4_DYNAMICS|VAC4_HEADPHONES;
+    p.target_db=0;
+    CHECK(decode(s.open(p),1)==truth); // no signalled compressor
+}
+
+TEST(stable_id_follows_reordered_presentations) {
+    Source a("dual"),b("swap");
+    VAC4Track tracks[2]{};
+    auto r=b.reader();
+    size_t count=0;
+    CHECK(vac4_catalogue(&r,VAC4_STREAM,tracks,1,&count)==VAC4_OK && count==2);
+    CHECK(tracks[0].id==1 && (tracks[0].flags&VAC4_PREVIRTUALIZED) && !tracks[1].flags);
+    CHECK(vac4_catalogue(&r,VAC4_STREAM,tracks,2,&count)==VAC4_OK && tracks[1].id==2);
+    VAC4Playback p{};
+    p.flags=VAC4_BY_ID;
+    for (unsigned i=0;i<2;++i) {
+        const unsigned n=i?6:2;
+        CHECK(decode(a.open({},{i,0,0,0}),n)==decode(b.open(p,{i+1,0,0,0}),n));
+    }
+    Source c("associated");
+    r=c.reader();
+    CHECK(vac4_catalogue(&r,VAC4_STREAM,tracks,2,&count)==VAC4_OK && count==1);
+    CHECK(tracks[0].flags&VAC4_ASSOCIATED);
+    p={};
+    p.associated_db=-20;
+    CHECK(decode(c.open(),6)!=decode(c.open(p),6));
+}
+
+TEST(object_layers_and_speaker_identity) {
+    Source s("direct");
+    auto r=s.reader();
+    VAC4Track t[2]{};
+    size_t n=0;
+    CHECK(vac4_catalogue(&r,VAC4_STREAM,t,2,&n)==VAC4_OK && n==2);
+    CHECK(t[0].objects==2 && t[1].objects==3 && (t[0].flags&VAC4_DIRECT) && (t[0].flags&VAC4_AJOC));
+    for (unsigned width:{6,12,16}) {
+        VAC4Playback p{};
+        p.flags=VAC4_BY_ID;
+        p.seek_points=3;
+        auto d=s.open(p,{1,width,VAC4_LINEAR_POWER,0});
+        CHECK(vac4_active_columns(d.get())==(1u<<width)-1 && vac4_speaker(d.get(),3)==VAC4_LFE);
+        auto truth=decode(d,width);
+        CHECK(progress(d).points_saved==3);
+        CHECK(vac4_seek(d.get(),7777)==VAC4_OK);
+        std::vector<float> cut(width*997);
+        CHECK(vac4_decode_block(d.get(),cut.data(),cut.size(),&n)==VAC4_OK && n==997);
+        CHECK(std::equal(cut.begin(),cut.end(),truth.begin()+7777*width));
+        p.flags|=VAC4_LEVEL;
+        p.target_db=-30;
+        auto quiet=decode(s.open(p,{1,width,VAC4_LINEAR_POWER,0}),width);
+        for (size_t i=0;i<truth.size();++i) CHECK(quiet[i]==truth[i]*.5f);
+    }
+}
+
+TEST(exact_seek_work_at_learned_boundaries) {
+    // Read the last 32 samples before each learned boundary, in reverse.
+    // The regular rolling checkpoint lies beyond each destination.
+    Source s("mono-13");
+    auto plain=s.open();
+    auto learned=s.open({.seek_points=6});
+    const auto truth=decode(plain,1);
+    CHECK(decode(learned,1)==truth);
+    const auto reads=s.reads;
+    auto cut=[&](const Handle& h,unsigned unit) {
+        const auto pos=2048*unit-32;
+        float pcm[32];
+        size_t count=0;
+        CHECK(vac4_seek(h.get(),pos)==VAC4_OK && vac4_prepare(h.get(),32)==VAC4_OK);
+        CHECK(vac4_read_ready(h.get(),pcm,32,&count)==VAC4_OK && count==32);
+        CHECK(std::equal(pcm,pcm+32,truth.begin()+pos));
+    };
+    for (unsigned i=36;i;i-=6) cut(learned,i);
+    CHECK(s.reads==reads && progress(learned).cache_hits==6 && progress(learned).units_decoded==42);
+    for (unsigned i=36;i;i-=6) cut(plain,i);
+    CHECK(progress(plain).units_decoded==42+126);
+}

@@ -1,6 +1,8 @@
 #include "player.hpp"
+#include "controls.hpp"
 #include "status.hpp"
 #include "timeline.hpp"
+#include "packet_reader.hpp"
 #include "mix.hpp"
 #include "pcm.hpp"
 #include "../cli/input.hpp"
@@ -46,7 +48,7 @@ VAC4Speaker speaker(Anchor a) {
     throw Error::unsupported;
 }
 
-Timeline::Decoder selection(const char* directory,const VAC4Options& opt) {
+Timeline::Decoder selection(const char* directory,const VAC4Options& opt,const VAC4Playback& p) {
     auto load=[&](const char* name,size_t size) {
         auto data=cli::readInput((std::string(directory)+"/"+name).c_str(),size);
         if (data.size()!=size) throw Error::truncated;
@@ -58,13 +60,19 @@ Timeline::Decoder selection(const char* directory,const VAC4Options& opt) {
         ObjectProgram objects(books,qmf,aspx,acpl,load("ajoc",AjocTables::packSize),
                               load("oamd",OamdTables::packSize),load("isf",IsfPlan::packSize),
                               0,opt.render_channels);
-        objects.selectPresentationIndex(opt.presentation_index);
+        if (p.flags&VAC4_BY_ID) objects.selectPresentationId(opt.presentation_index);
+        else objects.selectPresentationIndex(opt.presentation_index);
+        if (p.flags&VAC4_OBJECT_TARGET) objects.selectTarget(p.object_target);
+        objects.configure(detail::objectControls(p));
         if (opt.flags&VAC4_LINEAR_POWER) objects.useLinearPower();
         return objects;
     }
     Music music(books,qmf,aspx,acpl);
     if (opt.flags&VAC4_DEFAULT_PAN) music.recoverDialoguePan();
-    if (!(opt.flags&VAC4_DSI_STEREO)) music.selectIndex(opt.presentation_index);
+    if (p.flags&VAC4_BY_ID) music.selectId(opt.presentation_index);
+    else if (!(opt.flags&VAC4_DSI_STEREO)) music.selectIndex(opt.presentation_index);
+    if (auto controls=detail::channelControls(p))
+        music.configure(load("metadata",ToolTables::packSize),*controls);
     return music;
 }
 
@@ -94,29 +102,32 @@ VAC4Status describe(std::unique_ptr<Timeline> timeline,const VAC4Options& opt,VA
 }
 
 VAC4Status openSource(const VAC4Reader* reader,const uint8_t* input,size_t bytes,const char* tables,
-                                 const VAC4Options* options,VAC4Decoder** out) {
+                      const VAC4Options* options,VAC4Decoder** out,
+                      VAC4Input type=VAC4_STREAM,const VAC4Playback* playback=nullptr) {
     if (!out) return VAC4_INVALID;
     *out=nullptr;
     if ((!reader && (!input || !bytes)) || !tables || !*tables || strnlen(tables,4096)==4096) return VAC4_INVALID;
     if (bytes>cli::fileLimit) return VAC4_LIMIT;
-    if (reader && (!reader->size || !reader->read_at ||
-                   bool(reader->sample_count)!=bool(reader->sample_at) ||
-                   bool(reader->dac4_bytes)!=bool(reader->dac4))) return VAC4_INVALID;
-    if (reader && (reader->sample_count>1400000 || reader->dac4_bytes>65536)) return VAC4_LIMIT;
+    if (reader) {
+        if (auto rc=detail::validateReader(reader,type);rc!=VAC4_OK) return rc;
+    }
+    const auto p=playback?*playback:VAC4Playback{};
     const auto opt=options?*options:VAC4Options{};
-    if ((opt.flags&~(VAC4_REPAIR_SYNC|VAC4_DSI_STEREO|VAC4_LINEAR_POWER|VAC4_DEFAULT_PAN)) ||
+    if (detail::playbackError(p,opt) || (opt.flags&~(VAC4_REPAIR_SYNC|VAC4_DSI_STEREO|VAC4_LINEAR_POWER|VAC4_DEFAULT_PAN)) ||
         ((opt.flags&VAC4_DEFAULT_PAN) && opt.render_channels) ||
         ((opt.flags&VAC4_LINEAR_POWER) && !opt.render_channels) ||
         (opt.render_channels && renderOrder(opt.render_channels).empty()) ||
         ((opt.flags&VAC4_DSI_STEREO) && (opt.presentation_index || opt.render_channels))) return VAC4_INVALID;
     bool loading=true;
     try {
-        auto decoder=selection(tables,opt);
+        auto decoder=selection(tables,opt,p);
         loading=false;
         Window window{};
         window.dsiStereo=opt.flags&VAC4_DSI_STEREO;
         if (opt.flags&VAC4_REPAIR_SYNC) window.sync=SyncPolicy::fromToc;
         window.headersOnly=true;
+        window.readerMP4=type==VAC4_MP4;
+        window.seekPoints=p.seek_points;
         auto source=reader?
             std::make_unique<Timeline>(*reader,std::move(decoder),window):
             std::make_unique<Timeline>(std::vector<uint8_t>(input,input+bytes),std::move(decoder),window);
@@ -140,10 +151,28 @@ VAC4Status vac4_open_reader(const VAC4Reader* reader,const char* tables,
                             const VAC4Options* options,VAC4Decoder** out) {
     return openSource(reader,nullptr,0,tables,options,out);
 }
+VAC4Status vac4_open_mp4_reader(const VAC4Reader* reader,const char* tables,
+                                const VAC4Options* options,VAC4Decoder** out) {
+    return openSource(reader,nullptr,0,tables,options,out,VAC4_MP4);
+}
+VAC4Status vac4_open_playback(const VAC4Reader* reader,VAC4Input input,const char* tables,
+                              const VAC4Options* options,const VAC4Playback* playback,VAC4Decoder** out) {
+    return openSource(reader,nullptr,0,tables,options,out,input,playback);
+}
+VAC4Status vac4_progress(const VAC4Decoder* decoder,VAC4Progress* out) {
+    if (!decoder || !out) return VAC4_INVALID;
+    *out=decoder->timeline->progress();
+    out->position=decoder->position;
+    out->approximate=decoder->approximate;
+    return VAC4_OK;
+}
 uint32_t vac4_active_columns(const VAC4Decoder* decoder) {
     return decoder?decoder->timeline->activeColumns():0;
 }
-void vac4_close(VAC4Decoder* decoder) { delete decoder; }
+void stageweft_close(VAC4Decoder* decoder) { delete decoder; }
+#ifndef STAGEWEFT_EMBEDDED
+void vac4_close(VAC4Decoder* decoder) { stageweft_close(decoder); }
+#endif
 
 VAC4Status vac4_prepare(VAC4Decoder* decoder,uint32_t frames) {
     if (!decoder || !frames || frames>cacheFrames) return VAC4_INVALID;

@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 type: software
-title: Vespertine AC-4 Decoder
+title: Stageweft AC-4 Decoder
 message: "Please credit Alexander Szeremeta (Vespertine)."
 authors:
   - family-names: Szeremeta

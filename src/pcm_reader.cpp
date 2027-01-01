@@ -32,7 +32,7 @@ VAC4Status vac4_read_ready(VAC4Decoder* decoder,float* output,size_t capacity,si
     std::fill(output+count*width,output+capacity,0.f);
     return count?VAC4_OK:VAC4_END;
 }
-VAC4Status vac4_seek(VAC4Decoder* decoder,uint64_t position) {
+VAC4Status stageweft_seek(VAC4Decoder* decoder,uint64_t position) {
     if (!decoder) return VAC4_INVALID;
     if (position>decoder->info.frames) return VAC4_RANGE;
     // No deallocation on this path. The worker retires the traversal.
@@ -43,6 +43,11 @@ VAC4Status vac4_seek(VAC4Decoder* decoder,uint64_t position) {
     decoder->position=position;
     return VAC4_OK;
 }
+#ifndef STAGEWEFT_EMBEDDED
+VAC4Status vac4_seek(VAC4Decoder* decoder,uint64_t position) {
+    return stageweft_seek(decoder,position);
+}
+#endif
 VAC4Status vac4_reset(VAC4Decoder* decoder) {
     return vac4_seek(decoder,0);
 }
