@@ -55,7 +55,7 @@ const Presentation& ObjectProgram::renderPresentation(const Frame& f) const {
     return p;
 }
 
-std::vector<float> ObjectProgram::mixPresentation(Bytes raw,Frame f) {
+std::vector<float> ObjectProgram::mixPresentation(Bytes raw,Frame f,bool discard) {
     const auto& p=renderPresentation(f);
     // The timeline assembles fractional transmissions before decoding.
     require(p.fraction==1,Error::unsupported);
@@ -181,7 +181,7 @@ std::vector<float> ObjectProgram::mixPresentation(Bytes raw,Frame f) {
         column+=child.objectCount();
     }
     if (width && gains.size()>std::make_unique<AlignedQmf>(f.internalSamples)->controlFrames()) gains.pop_front();
-    convert(f,result);
+    convert(f,result,discard);
     previous=std::move(f);
     return result;
 }

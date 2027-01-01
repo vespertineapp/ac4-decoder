@@ -410,8 +410,10 @@ explicit leading and trailing cuts inside it. Preserve integer phase,
 transform overlap, queued controls, panner and filter histories by
 replaying from the beginning or restoring a complete decoder checkpoint.
 A marked sync point alone does not reproduce an arbitrary accumulated
-filter history exactly. Keep one additional checkpoint every 16 units,
-replacing the last, and continue from the current block when possible.
+filter history exactly. During sequential in-memory playback, refresh
+the rolling checkpoint every 16 units. A jump uses the [requested
+unit](#discarded-output-and-exact-replay) instead. Continue from the
+current block when possible.
 Expose the additional replay count. This favors exact output over bounded
 cold-seek latency. Return only the declared media interval, with zero fill
 in the unused part of a caller block. No invented tail or implicit trim.
@@ -1638,8 +1640,9 @@ and synthesis errors are checked at their point of use.
 
 An independent frame permits fresh syntax, but the overlap, filter
 and recursive gain states preceding it can still affect exact PCM.
-Keep a complete snapshot before an independent frame on the reader
-path. For an earlier position use the closest available exact state
+During sequential reader playback, keep a complete snapshot before
+an independent frame. During a jump, save the requested unit instead.
+For an earlier position use the closest available exact state
 or restart at an independent counter-zero source splice (I 6.2.19)
 or the first packet. This can take linear time. Neither guessed
 preroll nor a zeroed ordinary random-access frame is sample-exact in
@@ -1822,3 +1825,141 @@ within each group. This narrower check separates the common response
 from different spectral weighting. It supports a shared transition
 band difference and excludes random phase as the dominant cause.
 The measurements cannot locate the filter in either chain.
+
+### Discarded output and exact replay
+
+I V1.4.1 §§5.5–5.7 (pp. 185–197), 6.2.15 (p. 268), 6.2.19
+(p. 272) and II V1.3.1 §§5.11 (p. 110), E.3 (p. 222).
+The decoder still runs the overlap, banks, metadata, gain and object
+processing in order. Even a long run of independent units can carry
+history. A controlled splice clears it. Use that boundary for strict
+in-memory sources too. Keep recovery sequential because its fade uses
+previous PCM. The counter-zero phase belongs to the stream index.
+
+For an output that nobody reads, the converter needs only the last
+256 input times and the next header phase. A dot product never feeds
+another dot product. Skip those products during replay unless saving
+the unit, recovering, or applying a subsequent speaker mix. Check
+both input spans against a conservative float bound. Each normalized
+tap has magnitude at most two (checked at construction). Inputs below
+one float maximum divided by four times the width leave a factor of
+two for rounding. Otherwise run the ordinary calculation and error
+checks. Keep the three immutable coefficient banks across traversals,
+with separate history in each decoder. No coefficients come from
+the comparison. A joined input still uses the full calculation.
+
+Snapshot placement is local policy. During a jump save the requested
+unit with real PCM in the ordinary checkpoint. Suppress intermediate
+replacements through that refill. Retain the optional evenly spaced
+states, including any reached during replay. An approximate traversal
+can neither create nor restore those states. A pair of preceding
+indices per 256 units bounds the backward search for a splice or a
+sync point. The actual settling rule and the noise estimate above
+are unchanged. The page directory takes at most 43,752 bytes at the
+reader limit with 32-bit indices. It does not bound recursive replay.
+
+The preview-return test failed on a reader with further reads disabled.
+The fractional in-memory splice test replayed the old source before
+this change. Both compare the requested bytes with continuous playback.
+The sparse preview test spans a page boundary, a splice and a settling
+request larger than the source.
+
+### Video timestamps and the converter
+
+Checked rendered pages of [I V1.4.1](https://www.etsi.org/deliver/etsi_ts/103100_103199/10319001/01.04.01_60/ts_10319001v010401p.pdf)
+(pp. 74, 191–192, 268, 272) and
+[II V1.3.1](https://www.etsi.org/deliver/etsi_ts/103100_103199/10319002/01.03.01_60/ts_10319002v010301p.pdf)
+(pp. 53, 110, 222, 251). I §4.3.3.2.6 fixes the ratios and §6.2.15
+recommends high-quality anti-alias filtering. II §§4.8.8 and 5.11
+require the rate and the counter-dependent output schedule. Neither
+edition specifies a converter group delay, phase filter, passband
+edge, ripple tolerance or stopband floor.
+
+I §6.2.18 leaves timestamp signaling to the application and recommends
+a reference at N/2 in the composition buffer. I §5.5.3 passes the
+earliest N samples from that buffer to alignment. For a single
+base-rate frame on the ordinary dry path, start an impulse at N/2.
+Add the signal delay from §5.6.2 table 188, the six 64-sample slots of
+§5.7.1, the [577-sample bank peak](#analysis-alignment-and-synthesis)
+and the converter's 128 internal samples (zero on bypass). The control
+delay in frames holds metadata for the corresponding audio. Adding it
+to the waveform again would count part of the delay twice.
+
+Let P/Q be output samples per input sample. For frame phase s, let
+R = (s N P) mod Q. The converter evaluates output i at internal time
+(i Q − R) / P − 128. Thus a point at internal time t before conversion
+appears at (P(t + 128) + R) / Q relative to that frame's integer
+output start. The sign of R follows from flooring the start. Over a
+continuous run, adding each integer start to its remainder restores
+the exact rational clock. II table 47 repeats after five frames, and
+II E.2 table E.1 gives the same elapsed time in media ticks. A
+counter-zero splice inherits the running phase and clears signal
+memory. This implementation discards the old tail at that boundary.
+There is no independent test of seamless switching with overlapping
+old and new signals.
+
+[An impulse test](../spectral-tests/resample.cpp) uses the printed
+alignment rows independently of the bank and tests all 14 indices
+and five starting phases. This measures a timestamp offset within
+untrimmed PCM. It establishes neither the encoder's lookahead nor a
+container's choice of origin. II H.1.4 allows compensation in an edit
+list or upstream. Keep the existing media interval and document the
+[host scheduling rule](integration.md#video-timestamps). No shift or
+response inferred from the recorded pairs enters decoding.
+
+### Measuring the phase filters
+
+[clock.cpp](../tools/clock.cpp) uses one unit impulse per 256 input
+samples in each of 256 residue classes, split into two sets of 128
+channels. The effective support spans ages 0–255 from floor(i Q/P).
+Reading P consecutive settled output times visits every fractional
+phase once because P and Q are coprime. The resulting impulse weights
+include float output rounding. The probe never reads the private taps.
+
+For input frequency ω in radians per sample and fractional position f,
+let H = Σ h[a] exp(−iωa) and M = Σ a h[a] exp(−iωa). The remaining
+phase after removing the nominal delay is arg(H exp(iω(128 − f))).
+Differentiating the phase gives group delay f + Re(M/H) in input
+samples. Use the complex mean across phases for the coherent response.
+Parseval gives the total power in all other lines as the mean squared
+distance from that mean. This includes interpolation images on the
+upward conversions. For downward conversion also measure the largest
+gain of an input at or beyond the output Nyquist frequency.
+
+Use a passband ending at 92% of the smaller Nyquist frequency, the
+reflection of 100% about the local 96% cutoff. This leaves the same
+guard on each side of the cutoff. The thresholds in the probe are
+regression limits for this design. See the [grid results](measurements.md#converter-response-and-delay).
+
+### Index interruption and rendered cuts
+
+An interrupted offline index build could leave the work cursor on a
+discarded unit. An exact request inside that unit then returned silence
+without a new read. The regression interrupts the fourth packet read,
+restores I/O and requests 512 samples in the third packet. Retire the
+work cursor on any exception. Only completed snapshots retain a valid
+preceding unit. This is local error handling and leaves the public C
+seek path unchanged.
+
+The object replay test moves the native fixture’s direct and coded
+groups to rate index 2. I table 83 gives 2,048 internal samples
+in both cases. Include the single frame-rate factor flag for index 2
+(I §4.2.3.4 table 7, p. 30 and II §6.2.1.3, p. 115). Check the
+converted speaker output during a cold jump, at a learned boundary
+without I/O after a preview, and on the following unit. A snapshot
+must retain the converted PCM and the input history of the filter.
+
+### Cold seek comparison
+
+Use a fresh public reader per position with no optional points.
+Measure the worker call through the ready copy. Comparing only
+`vac4_seek` would miss the exact replay. A separate sequential pass
+checks each exact interval. The comparison requires identical float
+bytes between builds in both modes, including signed zeros, and
+unchanged callback counts and settling lengths. The synthetic 5.1
+writer reuses the channel fixture and the index 2 flag above. Clear
+both the global and audio independence flags between sync points.
+Use the nonzero counter wrap on the continuous tests, and independent
+counter zero at each deliberate reset in the three-hour test. This
+separates the cost of long histories from the cost of a large index.
+See the [measurement procedure](measurements.md#cold-seeks-on-generated-streams).

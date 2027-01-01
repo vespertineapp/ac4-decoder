@@ -5,6 +5,8 @@
 #include "qmf.hpp"
 #include <numbers>
 #include <cmath>
+#include <cstring>
+#include <limits>
 using namespace test;
 
 TEST(convert_clock) {
@@ -96,6 +98,63 @@ TEST(convert_frame_pairs) {
             auto joined=paired.process(input,3*phase%5,b);
             CHECK(joined==left+right);
             CHECK(std::equal(a.begin(),a.begin()+joined,b.begin()));
+        }
+    }
+}
+
+TEST(discarded_conversion_keeps_exact_history) {
+    for (unsigned rate:{2,3,4}) {
+        const unsigned n=rate==2?2048:1536;
+        RateConverter continuous(rate,2),replay(rate,2);
+        std::vector<float> in(2*n),a(4096),b(4096);
+        for (unsigned k=0;k<15;++k) {
+            for (unsigned j=0;j<in.size();++j)
+                in[j]=float(std::cos(.321*(k*in.size()+j)));
+            const bool discard=k%3!=2;
+            auto count=continuous.process(in,k%5,a);
+            CHECK(count && count==replay.process(in,k%5,b,discard));
+            if (!discard) CHECK(!std::memcmp(a.data(),b.data(),2*count*sizeof(float)));
+        }
+        in[1]=std::numeric_limits<float>::infinity();
+        CHECK(!replay.process(in,0,b,true));
+    }
+}
+
+TEST(composition_midpoint_on_the_output_clock) {
+    // Part I 6.2.18 places the timestamp midway through the composition
+    // buffer. Use the printed alignment rows, independent of AlignedQmf.
+    std::ifstream file(".build/qmf",std::ios::binary);
+    Data table(std::istreambuf_iterator<char>(file),{});
+    QmfPlan plan(table);
+    struct Clock {unsigned n,lag,p,q;};
+    constexpr Clock clocks[]={
+        {1920,288,1001,960},{1920,288,25,24},{2048,352,15,16},
+        {1536,96,1001,960},{1536,96,25,24},{960,960,1001,960},
+        {960,960,25,24},{1024,1056,15,16},{768,672,1001,960},
+        {768,672,25,24},{512,1312,15,16},{384,864,1001,960},
+        {384,864,25,24},{2048,352,1,1}
+    };
+    for (unsigned rate=0;rate<14;++rate) {
+        const auto [n,lag,p,q]=clocks[rate];
+        for (unsigned start=0;start<5;++start) {
+            AlignedQmf bank(n);
+            RateConverter converter(rate,1);
+            std::vector<double> samples(n);
+            samples[n/2]=1;
+            std::vector<float> input(n),block(2*n),output;
+            for (unsigned j=0;j<8;++j) {
+                CHECK(bank.process(plan,samples,samples));
+                std::copy(samples.begin(),samples.end(),input.begin());
+                auto m=converter.process(input,(start+j)%5,block);
+                CHECK(m==(start+j+1)*n*p/q-(start+j)*n*p/q);
+                output.insert(output.end(),block.begin(),block.begin()+m);
+                std::fill(samples.begin(),samples.end(),0);
+            }
+            const auto peak=std::max_element(output.begin(),output.end())-output.begin();
+            const auto center=n/2+lag+6*64+577+(rate==13?0:128);
+            const double predicted=double(center*p+start*n*p%q)/q;
+            CHECK(std::abs(peak-predicted)<=.5);
+            if (!start) std::printf("rate %u midpoint %.6f output samples, peak %td\n",rate,predicted,peak);
         }
     }
 }

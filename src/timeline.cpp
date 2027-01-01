@@ -34,6 +34,18 @@ struct Timeline::State {
     Bytes file,partner;
     std::vector<AccessUnit> related;
     std::deque<Entry> index,parts;
+    // Previous entry points at the start of each page. Avoid walking a
+    // whole recording to determine the origin of the preview noise phase.
+    static constexpr unsigned page=256;
+    struct Access {unsigned sync{},splice{};};
+    std::vector<Access> access;
+    unsigned preceding(unsigned target,bool splice) const {
+        const auto start=target/page*page;
+        for (auto i=target;i>start;--i)
+            if (splice?index[i].splice:index[i].sync) return i;
+        const auto& a=access[target/page];
+        return splice?a.splice:a.sync;
+    }
     unsigned fraction=1,slotsPerUnit{};
     // The first transmission owns the complete presentation metadata.
     unsigned grouping(const Frame& f) const {
@@ -257,6 +269,13 @@ struct Timeline::State {
         require(!index.empty() && (index.front().sync || recover),Error::unsupported);
         const auto head=firstToc(index.front());
         groupFrames(head);
+        access.reserve((index.size()+page-1)/page);
+        Access last;
+        for (unsigned i=0;i<index.size();++i) {
+            if (index[i].sync) last.sync=i;
+            if (index[i].splice) last.splice=i;
+            if (i%page==0) access.push_back(last);
+        }
         slotsPerUnit=head.internalSamples*fraction/64;
         require(related.empty() || fraction==1,Error::unsupported);
         auto base=hz;
@@ -326,9 +345,15 @@ struct Timeline::State {
         require(status==VAC4_OK,status==VAC4_LIMIT?Error::limit:Error::malformed);
         build(w);
     }
-    void step() {
+    void step(bool replay=false) {
         auto& c=*work;
         const auto& e=index[c.next];
+        const auto next=c.next+1;
+        const bool learn=!approximate && learnInterval && next<index.size() && next%learnInterval==0
+                         && !anchors[next/learnInterval-1];
+        // Recovery can fade from the last PCM value. Every saved state
+        // needs real PCM too, including a target inside its preceding unit.
+        const bool discard=replay && !recover && !learn;
         if (e.reset) c.waiting=true;
         // I 6.2.19. At a controlled splice retain the sample clock but
         // discard the previous source's synthesis and parameter histories.
@@ -347,11 +372,14 @@ struct Timeline::State {
                         header.phase=e.phase;
                         if (header.rate==3 || header.rate==8 || header.rate==11)
                             header.samples=ticks(header.rate,e.phase);
-                        a=d.decodeParsed(payload,std::move(header));
-                    } else if (fraction==1) a=d.decode(packet(e));
-                    else {
+                        a=d.decodeParsed(payload,std::move(header),discard);
+                    } else if (fraction==1) {
+                        auto payload=packet(e);
+                        auto header=parse(payload,d.previous?&*d.previous:nullptr);
+                        a=d.decodeParsed(payload,std::move(header),discard);
+                    } else {
                         auto [header,bytes]=assemble(c.next);
-                        a=d.decodeParsed(bytes,std::move(header));
+                        a=d.decodeParsed(bytes,std::move(header),discard);
                     }
                     if (!width) width=d.channelCount();
                     require(width && width<=128 && width==d.channelCount() &&
@@ -393,18 +421,15 @@ struct Timeline::State {
         ++stats.units_decoded;
         // Checkpoints include the previous unit's PCM so an exact cut
         // inside it can be satisfied without reading any later samples.
-        if (!approximate && learnInterval && c.next<index.size() && c.next%learnInterval==0) {
-            auto& anchor=anchors[c.next/learnInterval-1];
-            if (!anchor) {
-                anchor=std::make_unique<Cursor>(c);
-                ++stats.points_saved;
-            }
+        if (learn) {
+            anchors[next/learnInterval-1]=std::make_unique<Cursor>(c);
+            ++stats.points_saved;
         }
-        // Save only a bounded, exact snapshot, including overlap and IIR memories.
-        if (!approximate && (reader ? (c.next<index.size() && index[c.next].sync) : c.next%16==0)) {
-            checkpoint.reset();
+        // During a jump save only the requested unit, once. Keep it through
+        // the rest of this refill so a preview cannot displace the cut.
+        if (!replay && !approximate && !warm &&
+            (reader ? (next<index.size() && index[next].sync) : next%16==0))
             checkpoint=std::make_unique<Cursor>(c);
-        }
     }
     void seek(unsigned target) {
         warm=0;
@@ -424,16 +449,17 @@ struct Timeline::State {
         }
         // Ordinary independent packets retain filter histories. Only
         // a source splice can be entered with a fresh synthesis state.
-        if (reader && work->next<=target) {
-            for (unsigned i=target;i>work->next;--i) if (index[i].splice) {
-                work=std::make_unique<Cursor>(initial);
-                work->next=i;
-                break;
-            }
+        if (!recover && work->next<target) {
+            const auto splice=preceding(target,true);
+            if (splice>work->next) work->next=splice; // step resets the decoder
         }
-        while (work->next<=target) {
-            if (work->next<target) ++warm;
+        while (work->next<target) {
+            ++warm;
+            step(true);
+        }
+        if (work->next==target) {
             step();
+            if (warm && !approximate) checkpoint=std::make_unique<Cursor>(*work);
         }
     }
 };
@@ -479,16 +505,13 @@ unsigned Timeline::startApproximate(uint64_t start,unsigned preroll) {
         [](uint64_t t,const Entry& e){return t<e.start;});
     require(it!=s.index.begin());
     const auto target=unsigned(it-s.index.begin()-1);
-    auto begin=target;
-    // Ordinary independent units still have synthesis history. A splice
-    // resets it, so never spend the settling budget on the previous source.
-    while (begin && !s.index[begin].splice &&
-           (target-begin<preroll || !s.index[begin].sync)) --begin;
+    // A splice resets the history, so never spend the settling budget
+    // on the previous source. Clamp before subtracting an arbitrary request.
+    const auto origin=s.preceding(target,true);
+    const auto begin=s.preceding(target-std::min(target-origin,preroll),false);
     require(s.index[begin].sync,Error::unsupported);
     auto cursor=std::make_unique<Cursor>(s.initial);
     cursor->next=begin;
-    auto origin=begin;
-    while (origin && !s.index[origin].splice) --origin;
     const unsigned slots=(begin-origin)*s.slotsPerUnit;
     if (auto* music=std::get_if<Music>(&cursor->decoder)) music->decoder.estimateOrigin(slots);
     else std::get<ObjectProgram>(cursor->decoder).estimateOrigin(slots);
@@ -516,10 +539,17 @@ unsigned Timeline::buildSeekIndex(unsigned points) {
         s.checkpoint.reset();
         // Copy the complete overlapping synthesis, resampler, metadata and
         // concealment state. The source may have long recursive histories.
-        for (unsigned at=interval;at<count;at+=interval) {
-            while (s.work->next<at) s.step();
-            s.anchors.push_back(std::make_unique<Cursor>(*s.work));
-            ++s.stats.points_saved;
+        try {
+            for (unsigned at=interval;at<count;at+=interval) {
+                while (s.work->next<at) s.step(s.work->next+1<at);
+                s.anchors.push_back(std::make_unique<Cursor>(*s.work));
+                ++s.stats.points_saved;
+            }
+        } catch (...) {
+            // A failed packet may follow a unit whose output was discarded.
+            // Only completed snapshots are safe starting points for a retry.
+            s.work.reset();
+            throw;
         }
     }
     s.warm=0;

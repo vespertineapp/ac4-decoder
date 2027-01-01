@@ -1,6 +1,7 @@
 #include "check.hpp"
 #include "vespertine_ac4.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -180,4 +181,93 @@ TEST(exact_seek_work_at_learned_boundaries) {
     CHECK(s.reads==reads && progress(learned).cache_hits==6 && progress(learned).units_decoded==42);
     for (unsigned i=36;i;i-=6) cut(plain,i);
     CHECK(progress(plain).units_decoded==42+126);
+}
+
+TEST(exact_cut_survives_a_preview) {
+    // A 4096-frame refill ends several packets past its starting point.
+    // Returning to that start should need neither a replay nor another read.
+    for (auto name:{"mono-3","mono-13"}) {
+        Source s(name);
+        const auto truth=decode(s.open(),1);
+        auto h=s.open();
+        const size_t at=truth.size()-6555;
+        CHECK(vac4_seek(h.get(),at)==VAC4_OK && vac4_prepare(h.get(),4096)==VAC4_OK);
+        VAC4SeekResult preview{};
+        CHECK(vac4_seek_fast(h.get(),1027,8,&preview)==VAC4_OK && preview.approximate);
+        CHECK(vac4_seek(h.get(),at)==VAC4_OK);
+        const auto before=progress(h);
+        s.limit=s.reads;
+        CHECK(vac4_prepare(h.get(),128)==VAC4_OK);
+        float out[128];
+        size_t got=0;
+        CHECK(vac4_read_ready(h.get(),out,128,&got)==VAC4_OK && got==128);
+        CHECK(!std::memcmp(out,truth.data()+at,sizeof(out)));
+        CHECK(!progress(h).approximate && progress(h).units_decoded==before.units_decoded);
+        CHECK(!progress(h).points_saved && !progress(h).cache_hits);
+    }
+}
+
+TEST(preview_across_sparse_access_points) {
+    Source s("mono-3");
+    const size_t bytes=4+256u*s.bytes[2]+s.bytes[3];
+    CHECK(bytes*42==s.bytes.size());
+    const auto base=s.bytes;
+    s.bytes.clear();
+    // Leave a gap wider than an index page. Reset at a page boundary,
+    // then resume the fractional clock. Unit 517 is another sync.
+    for (unsigned k=0;k<552;++k) {
+        const unsigned seq=k<256?k+1:k-256;
+        const size_t offset=k%42*bytes;
+        s.bytes.insert(s.bytes.end(),base.begin()+offset,base.begin()+offset+bytes);
+        auto raw=s.bytes.data()+k*bytes+4;
+        raw[0]=uint8_t(seq>>4);
+        raw[1]=uint8_t((raw[1]&15)|(seq<<4));
+        if (k!=0 && k!=256 && k!=517)
+            for (unsigned bit:{18,42}) raw[bit/8]&=~(128>>(bit%8));
+    }
+    auto h=s.open({.seek_points=8});
+    auto position=[](uint64_t unit) {
+        // Sum the two phase runs on either side of the splice.
+        if (unit<=256) return (unit+1)*8008/5-8008/5;
+        return 258*8008/5-8008/5+(unit-256)*8008/5-8008/5;
+    };
+    for (auto [unit,minimum,settled]:{
+            std::array<unsigned,3>{517,0,0},{520,8,264},{527,8,10},{518,UINT32_MAX,262},{256,8,0}}) {
+        VAC4SeekResult preview{};
+        CHECK(vac4_seek_fast(h.get(),position(unit)+27,minimum,&preview)==VAC4_OK);
+        CHECK(preview.approximate && preview.settling_frames==settled);
+        CHECK(!progress(h).points_saved);
+    }
+    auto truth=decode(s.open(),1);
+    const auto at=position(539)+101;
+    CHECK(vac4_seek(h.get(),at)==VAC4_OK && vac4_prepare(h.get(),4096)==VAC4_OK);
+    std::vector<float> pcm(4096);
+    size_t got=0;
+    CHECK(vac4_read_ready(h.get(),pcm.data(),pcm.size(),&got)==VAC4_OK && got==4096);
+    CHECK(!std::memcmp(pcm.data(),truth.data()+at,pcm.size()*sizeof(float)));
+    CHECK(progress(h).points_saved>0 && progress(h).points_saved<=8);
+}
+
+TEST(learned_object_pcm_during_converted_replay) {
+    Source s("direct-25");
+    VAC4Options render{0,6,0,0};
+    const auto truth=decode(s.open({},render),6);
+    CHECK(truth.size()==10*1920*6);
+    auto h=s.open({.seek_points=2},render);
+    auto cut=[&](unsigned pos,unsigned n) {
+        CHECK(vac4_seek(h.get(),pos)==VAC4_OK && vac4_prepare(h.get(),n)==VAC4_OK);
+        std::vector<float> output(n*6);
+        size_t got=0;
+        CHECK(vac4_read_ready(h.get(),output.data(),output.size(),&got)==VAC4_OK && got==n);
+        CHECK(!std::memcmp(output.data(),truth.data()+pos*6,output.size()*sizeof(float)));
+    };
+    cut(8*1920+17,2700);
+    CHECK(progress(h).points_saved==2);
+    VAC4SeekResult preview{};
+    CHECK(vac4_seek_fast(h.get(),9500,1,&preview)==VAC4_OK);
+    s.limit=s.reads;
+    cut(4*1920-128,128);
+    CHECK(progress(h).cache_hits==1);
+    s.limit=SIZE_MAX;
+    cut(4*1920,1701);
 }

@@ -237,6 +237,13 @@ retain the previous unit’s PCM, overlap, gain, filter and resampler
 history. The memory cost depends on the presentation. A cold exact
 seek can still require replay from the start. Reset keeps exact states.
 
+When a jump needs replay, the ordinary checkpoint saves the target
+unit and its PCM through the remainder of that internal refill (up
+to 4,096 sample frames). A preview leaves the checkpoint intact.
+Later exact work can replace it. Replay still checks the intervening
+packets and advances the synthesis state, even when it can skip the
+last conversion step. See the [timings on generated files](measurements.md#cold-seeks-on-generated-streams).
+
 ## Status codes
 
 `const char *vac4_status_message(VAC4Status status)` returns static UTF-8

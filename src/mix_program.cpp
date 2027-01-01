@@ -220,7 +220,7 @@ Route detail::pan(unsigned index,unsigned count,bool legacyDialogue,bool widePai
     weights[b]=std::sin(phase);
     return weights;
 }
-std::vector<float> Music::mixProgram(Bytes raw,const Frame& f,const Presentation& p) {
+std::vector<float> Music::mixProgram(Bytes raw,const Frame& f,const Presentation& p,bool discard) {
     const bool legacy=p.version==0 && !p.metadata && f.version<=1;
     require(grouped && (legacy || (p.version==1 && p.metadata)) && !p.alternative &&
             p.fraction==1,Error::unsupported);
@@ -547,7 +547,7 @@ std::vector<float> Music::mixProgram(Bytes raw,const Frame& f,const Presentation
     if (external && f.rate!=13) {
         if (!converter) converter.emplace(f.rate,mixedWidth);
         std::vector<float> out(result.size()*2);
-        auto count=converter->process(result,f.phase,out);
+        auto count=converter->process(result,f.phase,out,discard);
         require(count && (scale!=1 || count==f.samples));
         out.resize(count*mixedWidth);
         result.swap(out);

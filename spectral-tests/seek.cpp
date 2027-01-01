@@ -240,3 +240,46 @@ TEST(approximate_entry_respects_splices_and_exact_snapshots) {
     auto exact=file.prepare(pos,123);
     CHECK(std::equal(exact.data().begin(),exact.data().end(),expected.data().begin()+pos));
 }
+
+TEST(memory_seek_starts_at_a_known_splice) {
+    auto b=read(".build/books"),q=read(".build/qmf");
+    auto bytes=read(".build/splice-fractional");
+    Timeline continuous(bytes,Music(b,q)),cold(bytes,Music(b,q));
+    auto pcm=continuous.prepare(0,8008);
+    // Sequence 1 and 2 occupy 3,203 samples. Counter zero inherits phase 3.
+    const unsigned at=3203+1602+9;
+    auto cut=cold.prepare(at,1700);
+    CHECK(cut.data().size()==1700);
+    CHECK(!std::memcmp(cut.data().data(),pcm.data().data()+at,1700*sizeof(float)));
+    CHECK(cold.preroll()==1);
+}
+
+TEST(interrupted_index_retires_discarded_audio) {
+    auto b=read(".build/books"),q=read(".build/qmf"),bytes=read(".build/seek-3");
+    struct Input {
+        const Data& data;
+        unsigned budget=UINT32_MAX;
+    } input{bytes};
+    VAC4Reader reader{};
+    reader.context=&input;
+    reader.size=bytes.size();
+    reader.read_at=[](void* context,uint64_t at,uint8_t* dst,size_t size)->size_t {
+        auto& source=*static_cast<Input*>(context);
+        if (!source.budget || at>source.data.size() || size>source.data.size()-at) return 0;
+        --source.budget;
+        std::memcpy(dst,source.data.data()+at,size);
+        return size;
+    };
+    Timeline file(reader,Music(b,q),{});
+    input.budget=3;
+    try {
+        file.buildSeekIndex(1);
+        CHECK(false);
+    } catch (VAC4Status rc) { CHECK(rc==VAC4_IO); }
+    input.budget=UINT32_MAX;
+    // The last discarded unit before the failed read started at sample 3203.
+    auto cut=file.prepare(3240,512);
+    auto truth=Timeline(bytes,Music(b,q)).prepare(0,4000);
+    CHECK(cut.data().size()==512);
+    CHECK(!std::memcmp(cut.data().data(),truth.data().data()+3240,512*sizeof(float)));
+}

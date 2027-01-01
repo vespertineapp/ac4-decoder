@@ -59,8 +59,8 @@ std::vector<ObjectChoice> ObjectProgram::choose(Bytes raw,const Frame& f) {
     if (width) correction=t.correction?std::exp2(*t.correction/6):targets->gain(device);
     return {t.streams.begin()+start,t.streams.begin()+start+n};
 }
-std::vector<float> ObjectProgram::decodeParsed(Bytes raw,Frame f) {
-    if (complete) return mixPresentation(raw,std::move(f));
+std::vector<float> ObjectProgram::decodeParsed(Bytes raw,Frame f,bool discard) {
+    if (complete) return mixPresentation(raw,std::move(f),discard);
     require(group<f.groups.size() && !f.groups[group].audio.empty(),Error::unsupported);
     const auto& g=f.groups[group];
     require(g.present && !g.hsf && g.audio.size()<=32,Error::unsupported);
@@ -181,15 +181,15 @@ std::vector<float> ObjectProgram::decodeParsed(Bytes raw,Frame f) {
         value=float(value*correction);
         require(std::isfinite(value));
     }
-    if (!component) convert(f,block);
+    if (!component) convert(f,block,discard);
     previous=std::move(f);
     return block;
 }
-void ObjectProgram::convert(const Frame& f,std::vector<float>& block) {
+void ObjectProgram::convert(const Frame& f,std::vector<float>& block,bool discard) {
     if (f.rate!=13) {
         if (!converter) converter.emplace(f.rate,channelCount());
         std::vector<float> converted(f.samples*channelCount());
-        require(converter->process(block,f.phase,converted)==f.samples);
+        require(converter->process(block,f.phase,converted,discard)==f.samples);
         block.swap(converted);
     }
 }

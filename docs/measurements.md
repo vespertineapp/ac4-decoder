@@ -191,6 +191,64 @@ build/response < pairs.in
 12 2 0 "local-12.f32" "reference-12.f32"
 ```
 
+## Converter response and delay
+
+The 25 fps output preserves the amplitude of a 22,125 Hz tone to
+0.000012 dB in this test. The [earlier comparison](#one-response-across-programmes)
+found a 1.73 dB difference there. The measured converter is flatter at
+that frequency. Neither that difference nor the 97.5-sample relative
+lag establishes absolute sync or another decoder's filter. The paired
+measurement covers 25 fps and one native control. **There is no paired
+29.97 fps result.** At that rate 22,125 Hz already lies in this
+converter's transition band.
+
+At 48 kHz output there are three nonidentity ratios. These measurements
+cover every phase, with an 8,192-point frequency grid per phase. The
+passband extends to 92% of the smaller Nyquist frequency. Ripple is
+peak to peak. The phase and group delay columns give the largest
+absolute deviations from a delay of 128 input samples in that band.
+
+| Output/input | Input Hz | Passband edge Hz | Ripple dB | Phase error rad | Delay error, input samples | Gain at 22,125 Hz, dB |
+|---|---:|---:|---:|---:|---:|---:|
+| 15/16 | 51,200 | 22,080 | 0.00004484 | 1.19 × 10⁻⁷ | 0.0000143 | −0.000011 |
+| 25/24 | 46,080 | 21,196.8 | 0.00004648 | 2.94 × 10⁻⁷ | 0.0000395 | −6.252 |
+| 1,001/960 | 46,033.966 | 21,175.6 | 0.00004668 | 2.98 × 10⁻⁷ | 0.0000398 | −7.073 |
+
+For 15/16 the highest response from 24,000 to 25,600 Hz, sampled
+every 6.25 Hz, was **−111.19 dB**. For the two upward conversions
+there is no input band beyond the output Nyquist frequency.
+The combined power in images and other noncarrier lines for a
+passband tone peaked at −132.66 dBc for 25/24 and −132.67 dBc for
+1,001/960. For 15/16 it peaked at −137.32 dBc. These are grid
+measurements of the float impulse response, with no claim about
+extrema between bins or artifacts from other stages.
+
+| Frame rate | Converter delay in output samples | Composition midpoint in output samples at phase zero | Measured peak |
+|---|---:|---:|---:|
+| 25 | 120 | 2,310.9375 | 2,311 |
+| 30,000/1,001 | 133.4667 | 2,036.409375 | 2,036 |
+| 30 | 133.3333 | 2,034.375 | 2,034 |
+| 23.4375 | 0 | 2,337 | 2,337 |
+
+The midpoint is the timestamp reference recommended in Part I §6.2.18.
+The [impulse check](../spectral-tests/resample.cpp) placed it within
+half a sample of prediction on all 70 rate and starting phase combinations
+on the dry 48 kHz path. See [video timestamps](integration.md#video-timestamps)
+before scheduling PCM. The native path copies samples unchanged.
+The filter shape, delay and media trims are unchanged.
+
+Run the following at the project root after a release build. The
+[response probe](../tools/clock.cpp) works without numeric data.
+The midpoint check runs in the synthesis suite with the ETSI data.
+
+```sh
+c++ -std=c++20 -O2 -Iinclude tools/clock.cpp build/libac4.a -o build/clock
+build/clock
+ctest --test-dir build -R synthesis -V
+```
+
+[Derivation and measurement method](PROVENANCE.md#video-timestamps-and-the-converter)
+
 ## Surrounds at 25 and 29.97 fps
 
 The evidence points to the two encodes and the phase of the decorrelated
@@ -370,6 +428,121 @@ before seeking back. Its exact near-end read hit the cache. Reconstructing
 the midpoint at 259,199,989 took 161,841 source reads and 83.32 s.
 These are different positions and cache conditions. No speedup ratio
 is inferred.
+
+## Cold seeks on generated streams
+
+Each timed cut uses a **fresh indexed reader**, with no decoded
+units, ready samples or saved states. Open and indexing are outside
+the timer. A cold handle can share process-wide transform and
+conversion coefficients and the operating system's file cache.
+The results include wall-clock delays on a shared arm64 Mac
+running Apple Clang 21 release builds. "Before" is `e9adaa3`.
+
+| Stream | Mode | Median before / after (ms) | p95 before / after (ms) | Worst before / after (ms) |
+|---|---|---:|---:|---:|
+| 29.97 fps mono | Exact | 5,190.04 / 997.40 | 10,548.89 / 1,313.40 | 13,565.20 / 1,349.42 |
+| 29.97 fps mono | Preview | 17.07 / 4.01 | 25.83 / 5.92 | 29.93 / 6.27 |
+| 25 fps 5.1 | Exact | 5,783.02 / 1,782.45 | 15,543.12 / 4,089.43 | 64,041.11 / 4,177.22 |
+| 25 fps 5.1 | Preview | 61.54 / 28.67 | 88.82 / 56.24 | 112.03 / 59.86 |
+| Three-hour mono, spliced | Exact | 762.57 / 131.49 | 1,391.38 / 257.72 | 1,445.01 / 297.64 |
+| Three-hour mono, spliced | Preview | 9.86 / 10.72 | 24.74 / 14.15 | 40.38 / 23.72 |
+
+The three-hour comparison ran while other builds and tests did. Its preview median **rose by 0.86 ms**. Each
+preview settled for exactly eight units and needed 11 or 12 reads.
+The p95 and maximum fell. These timings do not guarantee faster
+preview on every file.
+
+The unusually long 64-second call is included. Other work on the
+host slowed at the same time. How much scheduling contributed is
+unknown.
+
+For each mode and file the [script](../tools/cold_seek.py) takes
+20 cuts, each 4,096 sample frames. For cut i from 1 to 20, use
+w = 100i − (37i mod 51), except w = 2,000 at the end. Start at
+floor((length − 4,096) × w / 2,000). The varying offsets exercise
+different distances from sync. The median averages ranks 10 and
+11. The 95th percentile is rank 19. The [reader probe](../tools/cold_seek.cpp)
+times `vac4_seek` plus `vac4_prepare` in exact mode and
+`vac4_seek_fast` with a minimum of eight units in preview mode.
+It reads the prepared samples and checks for additional I/O after
+the timer stops. It runs exact cuts, previews and a continuous pass
+in that order, with the baseline build preceding the new build.
+
+Both builds read the same file at the same offsets. For each mode
+the raw float bytes, packet reads, decoded units and settling counts
+agreed between builds. Each exact window also matched its own
+continuous pass byte for byte. No preview state or optional learned
+point was available to the timed exact calls.
+
+- **Mono** has 17,982 independent units, about ten minutes at
+  30,000/1,001 fps. The counter wraps from 1,020 to 1. Exact cuts
+  read 569–17,982 units, previews 11–12. Input SHA-256
+  `214cf2a8b2940c177558e22a60d828412d51bef5a992f8dccbe6eb802c61fb18`.
+- **5.1** has 4,500 units, three minutes at 25 fps. A sync point
+  occurs every 50 units. The generator varies the coupling selector
+  over 12 values. Exact cuts read 144–4,500 units, previews 12–60.
+  Input SHA-256
+  `47d8d2198d9056a61dc1e09261f43610fafae6b88d9a3cd766d9f14b3d4ad5d7`.
+- **Three-hour mono** has 270,000 units at 25 fps. It repeats the
+  controlled resets of `long_stream.py` every 1,000 units, omitting
+  the trailing fill. This exercises a large packet index with a known
+  upper bound on replay. Exact calls read 101–1,000 units.
+  It cannot predict the cost of an exact jump
+  in a three-hour stream without splices. Input SHA-256
+  `0c93d20bad83bf3dde64741c7b0107339b3cc5108004e7d4b568ce71dc9181ee`.
+
+Replay still scales with distance to a usable exact state. The
+savings on these continuous streams come from doing less work per
+unit. No extra independent unit is treated as a reset. See
+[discarded output and exact replay](PROVENANCE.md#discarded-output-and-exact-replay)
+for the history and memory bounds.
+
+Build `e9adaa3` and the changed tree separately in release mode with
+the same compiler. Only the static libraries are needed. From the
+changed tree with the numeric data in `.build`, run the following.
+
+```sh
+python3 -B tools/cold_seek.py ../before/libac4.a build/libac4.a --verbose
+python3 -B tools/cold_seek.py ../before/libac4.a build/libac4.a --hours --verbose
+```
+
+Use `--short` for a smoke test with 120 units per stream. The short
+run does not reproduce the latency distribution above.
+
+## Cold seeks on recordings
+
+The same cuts and timer on seven local MP4 files, in release builds on
+a shared arm64 Mac. The first four are Dolby's channel identification
+clips. The songs are commercial releases and are not in this repository.
+
+| Recording | Mode | Median before / after (ms) | p95 before / after (ms) | Worst before / after (ms) |
+|---|---|---:|---:|---:|
+| Stereo, 25 fps | Exact | 569.98 / 127.48 | 1,082.58 / 226.47 | 1,132.59 / 240.71 |
+| Stereo, 25 fps | Preview | 13.92 / 4.62 | 20.82 / 5.93 | 23.49 / 6.01 |
+| 5.1, 25 fps | Exact | 1,362.96 / 359.79 | 2,408.37 / 657.86 | 2,650.10 / 692.59 |
+| 5.1, 25 fps | Preview | 34.64 / 11.30 | 53.00 / 16.04 | 58.34 / 17.26 |
+| 5.1, 29.97 fps | Exact | 1,339.23 / 320.93 | 2,725.01 / 588.13 | 2,744.16 / 636.31 |
+| 5.1, 29.97 fps | Preview | 33.30 / 12.04 | 54.44 / 17.55 | 54.46 / 17.75 |
+| Headphone stereo, 25 fps | Exact | 593.37 / 134.36 | 1,078.75 / 252.10 | 1,154.95 / 265.93 |
+| Headphone stereo, 25 fps | Preview | 14.38 / 4.74 | 20.63 / 6.12 | 20.96 / 6.40 |
+| Song 1, 23.4375 fps | Exact | 307.76 / 302.69 | 550.29 / 564.04 | 590.70 / 598.55 |
+| Song 1, 23.4375 fps | Preview | 3.09 / 2.93 | 4.38 / 4.52 | 4.42 / 4.70 |
+| Song 2, 23.4375 fps | Exact | 419.58 / 425.73 | 788.26 / 773.80 | 835.49 / 843.22 |
+| Song 2, 23.4375 fps | Preview | 2.99 / 3.04 | 4.09 / 4.22 | 4.52 / 4.48 |
+| Song 3, 23.4375 fps | Exact | 402.35 / 411.34 | 754.99 / 764.07 | 815.43 / 818.74 |
+| Song 3, 23.4375 fps | Preview | 3.19 / 3.28 | 4.42 / 4.38 | 4.62 / 4.64 |
+
+All 14 pairs of outputs matched byte for byte, and every exact window
+matched continuous playback. At 25 and 29.97 fps the output clock is
+converted, and discarded replay no longer pays for that. At 23.4375 fps
+there is no conversion to skip, so **the songs did not change**. Jumps
+deep into a long uninterrupted track still cost the most. Seven files
+on one machine do not predict another library.
+
+```sh
+c++ -O2 -std=c++20 -Iinclude tools/cold_seek.cpp build/libac4.a -o cold-seek
+./cold-seek recording.mp4 cuts.pcm 20 --mp4         # or --mp4-stereo
+```
 
 ## Repeat the probes
 

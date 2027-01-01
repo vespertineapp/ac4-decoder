@@ -20,7 +20,7 @@ struct ObjectOptions {
 };
 class ObjectProgram {
     friend class Timeline;
-    std::vector<float> decodeParsed(Bytes,Frame);
+    std::vector<float> decodeParsed(Bytes,Frame,bool discard=false);
     DirectDecoder direct;
     void estimateOrigin(unsigned slots) {
         direct.skippedSlots=slots;
@@ -53,8 +53,8 @@ class ObjectProgram {
     std::deque<std::vector<double>> gains;
     unsigned position(const Frame&) const;
     const Presentation& renderPresentation(const Frame&) const;
-    std::vector<float> mixPresentation(Bytes,Frame);
-    void convert(const Frame&,std::vector<float>&);
+    std::vector<float> mixPresentation(Bytes,Frame,bool discard);
+    void convert(const Frame&,std::vector<float>&,bool discard);
     double correction=1;
     std::vector<ObjectChoice> choose(Bytes,const Frame&);
     std::optional<RateConverter> converter;

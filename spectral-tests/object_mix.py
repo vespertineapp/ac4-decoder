@@ -5,9 +5,11 @@ from seek import wrap
 from coded_objects import produce
 from objects import sample
 
-def program(j,flip,kind=0):
+def program(j,flip,kind=0,rate=13):
+    assert rate in (2,13)
+    factor='0' if rate==2 else ''
     def presentation(tag):
-        return (('0010' if kind>=2 else '0000')+'10'+'0111'+bits(tag,2)+'0'+'0'*12+'000'+bits(tag,3)+
+        return (('0010' if kind>=2 else '0000')+'10'+'0111'+bits(tag,2)+'0'+factor+'0'*12+'000'+bits(tag,3)+
                 '0001'+index(4+tag))
     def metadata(tag):
         gains='11' if j else '10'+bits(24*(tag-1),6)+bits(12,6)
@@ -18,7 +20,7 @@ def program(j,flip,kind=0):
                 balance='11'+bits(10,8)+'1'+bits(20,8)+'1'+bits(30,8)+'0'
         correction='0' if j else '11001'+bits(27,5)+'001'+bits(3,5)+'00111111'
         return octets('10000000'+'11000000'+bits(96,7)+'0'+bits(1,5)+'00'+gains+balance+correction)
-    prefix='10'+bits(j,10)+'01110110100000'
+    prefix='10'+bits(j,10)+'01'+bits(rate,4)+'10100000'
     prefix+=presentation(2 if flip else 1)+presentation(1 if flip else 2)
     audio,header,a,low=produce(2,1,0,0,j,component=True)
     groups='10100'+header+'001000'
