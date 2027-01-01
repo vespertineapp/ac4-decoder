@@ -130,4 +130,20 @@ func preview(_ data: Data, tables: URL) throws -> [Float] {
 Use `try decoder.seek(to: frame)` for exact reads. For a moving object
 presentation choose, for example, `layout: .sevenOneFour` with
 `options: [.linearPower]` to request the optional law. Use `CAC4`
-directly for offset callbacks, speaker queries or prepared transfers.
+directly for offset callbacks or prepared transfers.
+
+Build the output map once after opening. Look up the destination by
+speaker position, keeping each original column index. For example, to
+inspect the route in the preview above, use this loop after creating the
+decoder.
+
+```swift
+for column in decoder.activeColumns {
+    print(column, decoder.speakers[column])
+}
+```
+
+The sample for a routed column is `samples[frame * decoder.channels + column]`.
+A native twelve-column presentation can place LFE last and leave columns
+7 and 8 silent. A rendered 7.1.4 frame has LFE in column 3 and uses all
+twelve slots. Rebuild the map when you switch presentations or layouts.

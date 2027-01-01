@@ -17,6 +17,48 @@ public final class Decoder {
         case native = 0, surround = 6, sevenOneFour = 12, nineOneSix = 16
     }
 
+    /// Position of one interleaved PCM column. The native and rendered orders differ,
+    /// even when both outputs have the same number of channels.
+    public enum Speaker: Hashable, Sendable {
+        case unknown, left, right, center, lfe, lfe2
+        case sideLeft, sideRight, backLeft, backRight, backCenter
+        case topFrontLeft, topFrontRight, topSideLeft, topSideRight, topBackLeft, topBackRight
+        case wideLeft, wideRight, screenLeft, screenRight, topCenter, topFrontCenter, topBackCenter
+        case bottomFrontLeft, bottomFrontRight, bottomFrontCenter
+
+        fileprivate init(_ speaker: VAC4Speaker) {
+            switch speaker {
+            case VAC4_LEFT: self = .left
+            case VAC4_RIGHT: self = .right
+            case VAC4_CENTER: self = .center
+            case VAC4_LFE: self = .lfe
+            case VAC4_LFE2: self = .lfe2
+            case VAC4_SIDE_LEFT: self = .sideLeft
+            case VAC4_SIDE_RIGHT: self = .sideRight
+            case VAC4_BACK_LEFT: self = .backLeft
+            case VAC4_BACK_RIGHT: self = .backRight
+            case VAC4_BACK_CENTER: self = .backCenter
+            case VAC4_TOP_FRONT_LEFT: self = .topFrontLeft
+            case VAC4_TOP_FRONT_RIGHT: self = .topFrontRight
+            case VAC4_TOP_SIDE_LEFT: self = .topSideLeft
+            case VAC4_TOP_SIDE_RIGHT: self = .topSideRight
+            case VAC4_TOP_BACK_LEFT: self = .topBackLeft
+            case VAC4_TOP_BACK_RIGHT: self = .topBackRight
+            case VAC4_WIDE_LEFT: self = .wideLeft
+            case VAC4_WIDE_RIGHT: self = .wideRight
+            case VAC4_SCREEN_LEFT: self = .screenLeft
+            case VAC4_SCREEN_RIGHT: self = .screenRight
+            case VAC4_TOP_CENTER: self = .topCenter
+            case VAC4_TOP_FRONT_CENTER: self = .topFrontCenter
+            case VAC4_TOP_BACK_CENTER: self = .topBackCenter
+            case VAC4_BOTTOM_FRONT_LEFT: self = .bottomFrontLeft
+            case VAC4_BOTTOM_FRONT_RIGHT: self = .bottomFrontRight
+            case VAC4_BOTTOM_FRONT_CENTER: self = .bottomFrontCenter
+            default: self = .unknown
+            }
+        }
+    }
+
     public struct Options: OptionSet, Sendable {
         public let rawValue: UInt32
         public init(rawValue: UInt32) { self.rawValue = rawValue }
@@ -35,6 +77,10 @@ public final class Decoder {
     public let frames: UInt64
     public let sampleRate: Int
     public let channels: Int
+    /// One entry per column including silent slots. The stride stays `channels`.
+    public let speakers: [Speaker]
+    /// Zero-based indices into `speakers` and each PCM frame, in native order.
+    public let activeColumns: [Int]
     /// Bit i marks native column i for routing from the first frame.
     public let activeColumnMask: UInt32
 
@@ -60,7 +106,10 @@ public final class Decoder {
         frames = info.frames
         sampleRate = Int(info.sample_rate)
         channels = Int(info.channels)
-        activeColumnMask = vac4_active_columns(decoder)
+        let mask = vac4_active_columns(decoder)
+        activeColumnMask = mask
+        speakers = (0..<info.channels).map { Speaker(vac4_speaker(decoder, $0)) }
+        activeColumns = (0..<channels).filter { mask & (1 << $0) != 0 }
     }
 
     deinit { vac4_close(handle) }
