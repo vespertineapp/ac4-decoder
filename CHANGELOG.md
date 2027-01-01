@@ -7,6 +7,7 @@
 - Discover transport programmes and languages, verify table CRCs and select AC-4 from TS, M2TS or 204-byte packets.
 - Catalogue presentations without codebooks. Follow a stable ID, adjust programme and dialogue levels, choose a DRC profile or stereo method, and select an object target through the player API.
 - Save bounded exact states on demand and report replay work. Reject changes to native speaker routing after open.
+- Skip output conversion while replaying toward an exact cut. Recordings at 25 and 29.97 fps reached it about four times sooner, with the same samples. Find earlier sync and splice points without walking the whole index.
 - Share transform plans and resampler taps. Reduce QMF history movement. Apply the first requested programme gain during priming.
 - Keep spectra and filter memories off the caller's stack. Object playback in an unoptimized build could overflow a 512 KiB thread. The deepest measured use is now about 64 KiB.
 - Add the Stageweft Swift product, seekable and cancellable sources and offline playback tests. Keep the existing C entry points, Swift import and command name.

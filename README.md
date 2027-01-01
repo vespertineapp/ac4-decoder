@@ -71,8 +71,8 @@ and route the active columns by speaker name.
   depend on the stream. Level processing is off by default.
 - **Exact seeking** can remember up to eight decoder states during playback.
   A saved state includes filter and resampler history. Preview seeks
-  never supply that history to an exact read. See [cold seek costs](docs/measurements.md#cold-seeks-on-generated-streams)
-  on generated streams.
+  never supply that history to an exact read. See [what a jump costs](docs/measurements.md#cold-seeks-on-recordings)
+  on recordings and generated streams.
 - **Vespertine source builds** can use Stageweft beside the existing
   playback and HDMI paths. See the [Mac setup guide](https://github.com/vespertineapp/Vespertine/blob/main/docs/DEVELOPMENT.md#stageweft).
   Existing Swift clients can still import `VespertineAC4`.

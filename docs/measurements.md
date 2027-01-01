@@ -436,8 +436,7 @@ units, ready samples or saved states. Open and indexing are outside
 the timer. A cold handle can share process-wide transform and
 conversion coefficients and the operating system's file cache.
 The results include wall-clock delays on a shared arm64 Mac
-running Apple Clang 21 release builds. The continuous tests compare
-`c42e8b6` with `35dec0d`.
+running Apple Clang 21 release builds. "Before" is `e9adaa3`.
 
 | Stream | Mode | Median before / after (ms) | p95 before / after (ms) | Worst before / after (ms) |
 |---|---|---:|---:|---:|
@@ -448,16 +447,14 @@ running Apple Clang 21 release builds. The continuous tests compare
 | Three-hour mono, spliced | Exact | 762.57 / 131.49 | 1,391.38 / 257.72 | 1,445.01 / 297.64 |
 | Three-hour mono, spliced | Preview | 9.86 / 10.72 | 24.74 / 14.15 | 40.38 / 23.72 |
 
-The three-hour comparison used `c42e8b6` and `c23c231` while other
-builds and tests ran. Its preview median **rose by 0.86 ms**. Each
+The three-hour comparison ran while other builds and tests did. Its preview median **rose by 0.86 ms**. Each
 preview settled for exactly eight units and needed 11 or 12 reads.
 The p95 and maximum fell. These timings do not guarantee faster
 preview on every file.
 
 The unusually long 64-second call is included. Other work on the
 host slowed at the same time. How much scheduling contributed is
-unknown. The maximum on the older set of real recordings remains
-unverified with this code.
+unknown.
 
 For each mode and file the [script](../tools/cold_seek.py) takes
 20 cuts, each 4,096 sample frames. For cut i from 1 to 20, use
@@ -500,7 +497,7 @@ unit. No extra independent unit is treated as a reset. See
 [discarded output and exact replay](PROVENANCE.md#discarded-output-and-exact-replay)
 for the history and memory bounds.
 
-Build `c42e8b6` and the changed tree separately in release mode with
+Build `e9adaa3` and the changed tree separately in release mode with
 the same compiler. Only the static libraries are needed. From the
 changed tree with the numeric data in `.build`, run the following.
 
@@ -511,6 +508,41 @@ python3 -B tools/cold_seek.py ../before/libac4.a build/libac4.a --hours --verbos
 
 Use `--short` for a smoke test with 120 units per stream. The short
 run does not reproduce the latency distribution above.
+
+## Cold seeks on recordings
+
+The same cuts and timer on seven local MP4 files, in release builds on
+a shared arm64 Mac. The first four are Dolby's channel identification
+clips. The songs are commercial releases and are not in this repository.
+
+| Recording | Mode | Median before / after (ms) | p95 before / after (ms) | Worst before / after (ms) |
+|---|---|---:|---:|---:|
+| Stereo, 25 fps | Exact | 569.98 / 127.48 | 1,082.58 / 226.47 | 1,132.59 / 240.71 |
+| Stereo, 25 fps | Preview | 13.92 / 4.62 | 20.82 / 5.93 | 23.49 / 6.01 |
+| 5.1, 25 fps | Exact | 1,362.96 / 359.79 | 2,408.37 / 657.86 | 2,650.10 / 692.59 |
+| 5.1, 25 fps | Preview | 34.64 / 11.30 | 53.00 / 16.04 | 58.34 / 17.26 |
+| 5.1, 29.97 fps | Exact | 1,339.23 / 320.93 | 2,725.01 / 588.13 | 2,744.16 / 636.31 |
+| 5.1, 29.97 fps | Preview | 33.30 / 12.04 | 54.44 / 17.55 | 54.46 / 17.75 |
+| Headphone stereo, 25 fps | Exact | 593.37 / 134.36 | 1,078.75 / 252.10 | 1,154.95 / 265.93 |
+| Headphone stereo, 25 fps | Preview | 14.38 / 4.74 | 20.63 / 6.12 | 20.96 / 6.40 |
+| Song 1, 23.4375 fps | Exact | 307.76 / 302.69 | 550.29 / 564.04 | 590.70 / 598.55 |
+| Song 1, 23.4375 fps | Preview | 3.09 / 2.93 | 4.38 / 4.52 | 4.42 / 4.70 |
+| Song 2, 23.4375 fps | Exact | 419.58 / 425.73 | 788.26 / 773.80 | 835.49 / 843.22 |
+| Song 2, 23.4375 fps | Preview | 2.99 / 3.04 | 4.09 / 4.22 | 4.52 / 4.48 |
+| Song 3, 23.4375 fps | Exact | 402.35 / 411.34 | 754.99 / 764.07 | 815.43 / 818.74 |
+| Song 3, 23.4375 fps | Preview | 3.19 / 3.28 | 4.42 / 4.38 | 4.62 / 4.64 |
+
+All 14 pairs of outputs matched byte for byte, and every exact window
+matched continuous playback. At 25 and 29.97 fps the output clock is
+converted, and discarded replay no longer pays for that. At 23.4375 fps
+there is no conversion to skip, so **the songs did not change**. Jumps
+deep into a long uninterrupted track still cost the most. Seven files
+on one machine do not predict another library.
+
+```sh
+c++ -O2 -std=c++20 -Iinclude tools/cold_seek.cpp build/libac4.a -o cold-seek
+./cold-seek recording.mp4 cuts.pcm 20 --mp4         # or --mp4-stereo
+```
 
 ## Repeat the probes
 

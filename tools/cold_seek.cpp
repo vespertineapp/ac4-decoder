@@ -8,6 +8,7 @@
 #include <cstring>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <vector>
@@ -24,6 +25,7 @@ void check(VAC4Status rc) {
     if (rc!=VAC4_OK) throw std::runtime_error(vac4_status_message(rc));
 }
 struct Source {
+    bool mp4,stereo;
     int fd;
     uint64_t bytes,reads{};
     static size_t read(void* ctx,uint64_t at,uint8_t* dst,size_t n) {
@@ -35,7 +37,9 @@ struct Source {
     Handle open() {
         VAC4Reader r{this,bytes,read,0,nullptr,nullptr,0};
         VAC4Decoder* d=nullptr;
-        check(vac4_open_reader(&r,".build",nullptr,&d));
+        VAC4Options options{};
+        if (stereo) options.flags=VAC4_DSI_STEREO;
+        check((mp4?vac4_open_mp4_reader:vac4_open_reader)(&r,".build",&options,&d));
         reads=0;
         return Handle(d,vac4_close);
     }
@@ -75,7 +79,8 @@ void measure(Source& source,unsigned cuts,std::FILE* output) {
         check(vac4_progress(h.get(),&progress));
         check(progress.approximate==fast && result.approximate==fast);
         check(std::all_of(block.begin(),block.end(),[](float x){return std::isfinite(x);}));
-        check(std::any_of(block.begin(),block.end(),[](float x){return x!=0;}));
+        // A recording may be silent at a cut. The generated streams are not.
+        check(source.mp4 || std::any_of(block.begin(),block.end(),[](float x){return x!=0;}));
         if (!fast) exact.insert(exact.end(),block.begin(),block.end());
         check(std::fwrite(block.data(),sizeof(float),block.size(),output)==block.size());
         std::printf("%s %llu %.6f %llu %llu %u\n",fast?"fast":"exact",
@@ -101,7 +106,8 @@ void measure(Source& source,unsigned cuts,std::FILE* output) {
 }
 
 int main(int argc,char** argv) try {
-    if (argc!=4) return 2;
+    const std::string kind=argc==5?argv[4]:"";
+    if (argc!=4 && kind!="--mp4" && kind!="--mp4-stereo") return 2;
     const auto cuts=std::atoi(argv[3]);
     check(cuts>0 && cuts<=100);
     using File=std::unique_ptr<std::FILE,decltype(&std::fclose)>;
@@ -110,7 +116,7 @@ int main(int argc,char** argv) try {
     check(input && output);
     struct stat st{};
     check(!fstat(fileno(input.get()),&st) && st.st_size>0);
-    Source source{fileno(input.get()),uint64_t(st.st_size)};
+    Source source{!kind.empty(),kind=="--mp4-stereo",fileno(input.get()),uint64_t(st.st_size)};
     measure(source,unsigned(cuts),output.get());
     check(std::fclose(output.release())==0);
     return 0;
