@@ -465,6 +465,7 @@ void editList(const Children& moov,const Children& track,Movie& m) {
     require(flags==0 || flags==0x01000000,Error::unsupported);
     h.take(flags?16:8);
     unsigned scale=h.word();
+    m.editScale=scale;
     auto convert=[&](uint64_t value,unsigned clock) {
         require(clock && value<=UINT64_MAX/m.info.baseHz,Error::container);
         auto units=value*m.info.baseHz;
@@ -515,8 +516,18 @@ void checkSamples(const Source& file,Movie& m,SyncPolicy policy,ClockScope scope
         total+=f.samples;
         prev = std::move(f);
     }
-    for (auto& e:m.edits) if (!e.empty)
-        require(e.start<=total && e.length<=total-e.start,Error::container);
+    // Edit durations count ticks of the movie clock, often 600 a second. A
+    // writer that rounds the last one up lands just past the final sample.
+    // Trim less than one tick there. Anything longer is still refused.
+    for (auto& e:m.edits) if (!e.empty) {
+        require(e.start<=total,Error::container);
+        const auto room=total-e.start;
+        if (e.length<=room) continue;
+        require(room && e.length-room<=m.info.baseHz &&
+                (e.length-room)*m.editScale<m.info.baseHz,Error::container);
+        e.length=room;
+    }
+    if (m.edit) m.edit=m.edits.front();
 }
 Movie indexMovie(const Source& file,SyncPolicy policy,ClockScope scope) {
     const auto top=file.directory();

@@ -44,6 +44,23 @@ TEST(single_edit_duration) {
     rejects([]{movie(withEdit(false,13,0,1,0));});
     rejects([]{movie(withEdit(false,3,1,2));});
 }
+TEST(edit_end_rounded_up) {
+    // 6144 samples are 76.8 ticks at 600 a second. 77 ticks end 16 samples
+    // late, which is the writer's rounding. 78 ticks are a real overrun.
+    for (bool v1:{false,true}) {
+        auto bytes=withEdit(v1,13,0,77,600);
+        auto m=movie(bytes);
+        CHECK(m.edit && m.edit->start==0 && m.edit->length==6144 && m.edits.front().length==6144);
+        MovieProbe p{bytes};
+        CHECK(movieReader(p.reader()).edit->length==6144);
+        m=movie(withEdit(v1,13,80,76,600));
+        CHECK(m.edit->start==80 && m.edit->length==6064);
+        CHECK(movie(withEdit(v1,13,0,76,600)).edit->length==6080);
+        rejects([&]{movie(withEdit(v1,13,0,78,600));});
+        rejects([&]{movie(withEdit(v1,13,80,77,600));});
+        rejects([&]{movie(withEdit(v1,13,6144,1,600));});
+    }
+}
 TEST(edit_sequence_bounds) {
     auto make=[](bool wide,unsigned second,unsigned n) {
         auto file=fixture(false,false,13);

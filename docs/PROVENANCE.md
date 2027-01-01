@@ -395,7 +395,10 @@ encapsulation. Do not invent a priming count or subtract a transform
 delay in the absence of a list. Retain a single nonnegative edit at
 normal playback rate. Convert media time from mdhd ticks and edit
 duration from mvhd ticks, requiring exact base-rate sample boundaries
-and an interval inside the track. Use the existing local ISO box reader.
+and an interval inside the track. An mvhd tick is often 80 samples, so a
+writer that rounds a duration up ends just past the last sample. Trim an
+overrun shorter than one tick and refuse a longer one. Use the existing
+local ISO box reader.
 The separately referenced ISO document is absent. Reject gaps, reverse,
 multiple edits, non-integral boundaries and unsupported versions.
 

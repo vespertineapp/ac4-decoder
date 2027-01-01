@@ -3,6 +3,7 @@
 ## Unreleased · Stageweft
 
 - Read clear MP4 files by byte range, including fragments, compact sample sizes, empty edits and repeated excerpts. Stream large single-file CLI inputs from disk.
+- Accept an MP4 edit whose end was rounded up to the next tick of the movie clock. It is trimmed to the last sample. These files were refused.
 - Discover transport programmes and languages, verify table CRCs and select AC-4 from TS, M2TS or 204-byte packets.
 - Catalogue presentations without codebooks. Follow a stable ID, adjust programme and dialogue levels, choose a DRC profile or stereo method, and select an object target through the player API.
 - Save bounded exact states on demand and report replay work. Reject changes to native speaker routing after open.

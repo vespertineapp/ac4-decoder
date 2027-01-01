@@ -41,6 +41,7 @@ struct Movie {
     // Compatibility view for exactly one nonempty edit.
     std::optional<MediaEdit> edit;
     std::vector<MediaEdit> edits;
+    uint32_t editScale=0; // mvhd ticks per second
 };
 // One local, unencrypted AC-4 track. All offsets refer to the supplied file.
 enum class SyncPolicy { strict,fromToc };
