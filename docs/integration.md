@@ -71,6 +71,20 @@ Modes 5–10 can add back, wide or top front speakers. Modes 13–14 start
 with screen speakers and include wides. In mode 15 both low-frequency
 channels precede the other speakers.
 
+In Swift, build the route once after opening the decoder. Stageweft
+names each original column, including the silent slots.
+
+```swift
+for column in decoder.activeColumns {
+    print(column, decoder.speakers[column])
+}
+```
+
+Read `samples[frame * decoder.channels + column]`. A native twelve-column
+presentation can place LFE last and leave columns 7 and 8 silent. A
+rendered 7.1.4 frame has LFE in column 3 and uses all twelve slots.
+Rebuild the map when switching presentations or layouts.
+
 The CLI reorders WAV columns by ascending WAVEFORMATEXTENSIBLE speaker
 bit when every speaker has a distinct bit. If a position lacks one, it
 warns, preserves native order and writes mask zero. Preserve that order
@@ -130,20 +144,4 @@ func preview(_ data: Data, tables: URL) throws -> [Float] {
 Use `try decoder.seek(to: frame)` for exact reads. For a moving object
 presentation choose, for example, `layout: .sevenOneFour` with
 `options: [.linearPower]` to request the optional law. Use `CAC4`
-directly for offset callbacks or prepared transfers.
-
-Build the output map once after opening. Look up the destination by
-speaker position, keeping each original column index. For example, to
-inspect the route in the preview above, use this loop after creating the
-decoder.
-
-```swift
-for column in decoder.activeColumns {
-    print(column, decoder.speakers[column])
-}
-```
-
-The sample for a routed column is `samples[frame * decoder.channels + column]`.
-A native twelve-column presentation can place LFE last and leave columns
-7 and 8 silent. A rendered 7.1.4 frame has LFE in column 3 and uses all
-twelve slots. Rebuild the map when you switch presentations or layouts.
+directly for offset callbacks, speaker queries or prepared transfers.

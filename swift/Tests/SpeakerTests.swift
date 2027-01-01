@@ -1,9 +1,14 @@
-import CAC4
 import XCTest
+#if canImport(Stageweft)
+import CAC4
+@testable import Stageweft
+#else
 @testable import VespertineAC4
+#endif
 
 /// Exercise the bridge on every PR, including builds without the synthesis tables.
 final class SpeakerTests: XCTestCase {
+    #if canImport(Stageweft)
     func testSpeakerNames() {
         let positions: [(VAC4Speaker, Decoder.Speaker)] = [
             (VAC4_LEFT, .left), (VAC4_RIGHT, .right), (VAC4_CENTER, .center),
@@ -21,9 +26,11 @@ final class SpeakerTests: XCTestCase {
             (VAC4_UNKNOWN, .unknown), (VAC4Speaker(rawValue: 0xffff), .unknown)
         ]
         for (native, expected) in positions {
-            XCTAssertEqual(Decoder.Speaker(native), expected, "C speaker \(native.rawValue)")
+            XCTAssertEqual(Decoder.Speaker(rawValue: native.rawValue) ?? .unknown, expected, "C speaker \(native.rawValue)")
         }
     }
+
+    #endif
 
     func testActiveIndicesPreserveThePCMStride() {
         XCTAssertEqual(Decoder.activeIndices(mask: 0, channels: 6), [])

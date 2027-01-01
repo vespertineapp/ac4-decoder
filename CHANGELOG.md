@@ -1,9 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- Exposed speaker positions and active column indices in the Swift decoder, preserving the interleaved PCM stride.
-
 ## 0.1.0 (2026-12-31)
 
 - Decode AC-4 sync streams and local MP4 tracks. Inspect and extract AC-4 from a selected transport PID.

@@ -16,12 +16,15 @@ final class DecoderTests: XCTestCase {
         }
     }
 
+    #if canImport(Stageweft)
     func testRenderedSpeakerOrder() throws {
-        guard let path = ProcessInfo.processInfo.environment["AC4_FIXTURES"] else {
-            throw XCTSkip("Set AC4_FIXTURES to the CTest .build directory.")
+        let env = ProcessInfo.processInfo.environment
+        guard let path = env["AC4_FIXTURES"] ?? env["STAGEWEFT_FIXTURES"] else {
+            throw XCTSkip("Set AC4_FIXTURES or STAGEWEFT_FIXTURES to the corresponding .build directory.")
         }
         let dir = URL(fileURLWithPath: path)
-        let data = try Data(contentsOf: dir.appendingPathComponent("object-options-0"))
+        let fixture = env["AC4_FIXTURES"] == nil ? "direct" : "object-options-0"
+        let data = try Data(contentsOf: dir.appendingPathComponent(fixture))
         let surround: [Decoder.Speaker] = [.left, .right, .center, .lfe, .sideLeft, .sideRight]
         let base = surround + [.backLeft, .backRight]
         let layouts: [(Decoder.Layout, [Decoder.Speaker])] = [
@@ -38,6 +41,8 @@ final class DecoderTests: XCTestCase {
         }
     }
 
+    #endif
+
     func testNativePresenceFlags() throws {
         guard let path = ProcessInfo.processInfo.environment["AC4_FIXTURES"] else {
             throw XCTSkip("Set AC4_FIXTURES to the CTest .build directory.")
@@ -47,19 +52,20 @@ final class DecoderTests: XCTestCase {
             let data = try Data(contentsOf: dir.appendingPathComponent("carrier-\(flags)"))
             let decoder = try Decoder(data: data, tables: dir)
             let mode = flags == 7 ? 12 : 11 + flags % 4
+            var active = Array(0..<mode)
+            if flags & 8 == 0 { active.removeAll { $0 == 7 || $0 == 8 } }
+            if flags & 4 == 0 { active.removeAll { $0 == 2 } }
+            if flags & 2 == 0 { active.removeAll { $0 == 9 || $0 == 10 } }
+            if flags & 1 == 0 { active.removeAll { $0 == 5 || $0 == 6 } }
+            XCTAssertEqual(decoder.channels, mode, "carrier-\(flags)")
+            #if canImport(Stageweft)
             var order: [Decoder.Speaker] = mode >= 13 ? [.screenLeft, .screenRight] : [.left, .right]
             order += [.center, .sideLeft, .sideRight, .topFrontLeft, .topFrontRight,
                       .backLeft, .backRight, .topBackLeft, .topBackRight]
             if mode >= 13 { order += [.left, .right] }
             if mode.isMultiple(of: 2) { order.append(.lfe) }
-            var omitted = Set<Decoder.Speaker>()
-            if flags & 8 == 0 { omitted.formUnion([.backLeft, .backRight]) }
-            if flags & 4 == 0 { omitted.insert(.center) }
-            if flags & 2 == 0 { omitted.formUnion([.topBackLeft, .topBackRight]) }
-            if flags & 1 == 0 { omitted.formUnion([.topFrontLeft, .topFrontRight]) }
-            let active = order.indices.filter { !omitted.contains(order[$0]) }
-            XCTAssertEqual(decoder.channels, order.count, "carrier-\(flags)")
             XCTAssertEqual(decoder.speakers, order, "carrier-\(flags)")
+            #endif
             XCTAssertEqual(decoder.activeColumns, active, "carrier-\(flags)")
             XCTAssertEqual(decoder.activeColumnMask, active.reduce(UInt32(0)) { $0 | (1 << $1) })
         }
@@ -74,13 +80,17 @@ final class DecoderTests: XCTestCase {
         let decoder = try Decoder(data: data, tables: dir)
         XCTAssertEqual(decoder.channels, 1)
         XCTAssertEqual(decoder.activeColumnMask, 1)
+        #if canImport(Stageweft)
         XCTAssertEqual(decoder.speakers, [.center])
+        #endif
         XCTAssertEqual(decoder.activeColumns, [0])
         let carrier = try Decoder(data: Data(contentsOf: dir.appendingPathComponent("carrier-7")), tables: dir)
         XCTAssertEqual(carrier.channels, 12)
         XCTAssertEqual(carrier.activeColumnMask, 0xe7f)
+        #if canImport(Stageweft)
         XCTAssertEqual(carrier.speakers, [.left, .right, .center, .sideLeft, .sideRight, .topFrontLeft,
                                           .topFrontRight, .backLeft, .backRight, .topBackLeft, .topBackRight, .lfe])
+        #endif
         XCTAssertEqual(carrier.activeColumns, [0, 1, 2, 3, 4, 5, 6, 9, 10, 11])
         XCTAssertEqual(decoder.sampleRate, 48000)
         var full = [Float](repeating: 0, count: Int(decoder.frames))

@@ -93,8 +93,8 @@ column `i` in the native interleaved output. A set bit means the layout can
 use that column. A null handle returns zero. The query performs no I/O or
 allocation. The Swift wrapper exposes the same bits as
 `Decoder.activeColumnMask` and their indices as `Decoder.activeColumns`.
-`Decoder.speakers[i]` names column `i`, including inactive slots. The C
-structures and sample stride are unchanged.
+Stageweft’s `Decoder.speakers[i]` names column `i`, including inactive
+slots. The C structures and sample stride are unchanged.
 
 ```c
 uint32_t active = vac4_active_columns(decoder);
