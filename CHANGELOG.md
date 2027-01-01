@@ -7,6 +7,7 @@
 - Catalogue presentations without codebooks. Follow a stable ID, adjust programme and dialogue levels, choose a DRC profile or stereo method, and select an object target through the player API.
 - Save bounded exact states on demand and report replay work. Reject changes to native speaker routing after open.
 - Share transform plans and resampler taps. Reduce QMF history movement. Apply the first requested programme gain during priming.
+- Keep spectra and filter memories off the caller's stack. Object playback in an unoptimized build could overflow a 512 KiB thread. The deepest measured use is now about 64 KiB.
 - Add the Stageweft Swift product, seekable and cancellable sources and offline playback tests. Keep the existing C entry points, Swift import and command name.
 
 ## 0.1.0 (2026-12-31)

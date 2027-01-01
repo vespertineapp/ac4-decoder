@@ -5,6 +5,7 @@
 #include <numeric>
 #include <cmath>
 #include <numbers>
+#include <memory>
 
 namespace ac4 {
 using detail::require;
@@ -221,7 +222,8 @@ void AspxSynthesis::render(const AspxTables& plan,const ExtensionConfig& cfg,con
         const double x=std::lerp(chirps[i],target,target<chirps[i]?.75:.90625);
         chirps[i]=x<.015625?0:x;
     }
-    Window high{};
+    const auto scratch=std::make_unique<Window>();
+    auto& high=*scratch;
     Gains slope{};
     if (cfg.preflat) slope=flatten(input,cross,a,z);
     std::array<detail::Prediction,64> coeff{};

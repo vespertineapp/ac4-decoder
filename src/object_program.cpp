@@ -1,6 +1,7 @@
 #include "timeline.hpp"
 #include <algorithm>
 #include <cmath>
+#include <memory>
 namespace ac4 {
 using detail::require;
 ObjectProgram::ObjectProgram(Bytes b,Bytes q,Bytes a,Bytes c,Bytes j,Bytes m,Bytes i,
@@ -89,11 +90,11 @@ std::vector<float> ObjectProgram::decodeParsed(Bytes raw,Frame f) {
     elementGains(raw,f,g);
     const auto count=matricesAt.size()+!plain.empty();
     if (!previous) {
-        bankDelay=AlignedQmf(f.internalSamples).signalDelay()+961;
+        bankDelay=std::make_unique<AlignedQmf>(f.internalSamples)->signalDelay()+961;
         if (matricesAt.size()>1) coded.resize(matricesAt.size(),coded.front());
         // Metadata offsets address the returned codec frame. Keep
         // the integer control queue separate from filter impulse lag.
-        const auto control=AlignedQmf(f.internalSamples).controlFrames()*f.internalSamples;
+        const auto control=std::make_unique<AlignedQmf>(f.internalSamples)->controlFrames()*f.internalSamples;
         if (width) for (size_t i=0;i<count;++i)
             scenes.emplace_back(width,matrices,control,std::nullopt,Screen{},fade);
         objects=total;
@@ -174,7 +175,7 @@ std::vector<float> ObjectProgram::decodeParsed(Bytes raw,Frame f) {
         layer.tracks=std::move(item.tracks);
         layer.properties=std::move(item.metadata);
     }
-    if (!audioGains.empty() && audioGains.size()>AlignedQmf(f.internalSamples).controlFrames())
+    if (!audioGains.empty() && audioGains.size()>std::make_unique<AlignedQmf>(f.internalSamples)->controlFrames())
         audioGains.pop_front();
     if (correction!=1.) for (auto& value:block) {
         value=float(value*correction);

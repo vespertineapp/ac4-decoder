@@ -4,6 +4,7 @@
 #include "payload.hpp"
 #include <algorithm>
 #include <cmath>
+#include <memory>
 namespace ac4 {
 using namespace detail;
 namespace {
@@ -335,8 +336,8 @@ std::vector<float> Music::mixProgram(Bytes raw,const Frame& f,const Presentation
     }
     const auto base=f.internalSamples/p.factor;
     const auto length=base*scale;
-    const auto delay=scale==1?AlignedQmf(base).controlFrames():0;
-    if (!previous && postMix) programFilters.assign(mixedWidth,AlignedQmf(base));
+    const auto delay=scale==1?std::make_unique<AlignedQmf>(base)->controlFrames():0;
+    if (!previous && postMix) programFilters.assign(mixedWidth,*std::make_unique<AlignedQmf>(base));
     std::vector<float> result;
     for (unsigned unit=0;unit<p.factor;++unit) {
         std::vector<std::vector<float>> pcm;
@@ -529,7 +530,8 @@ std::vector<float> Music::mixProgram(Bytes raw,const Frame& f,const Presentation
                 playback->compressor.apply(pending.curve,sum,mode,false,slots,f.baseHz,
                                            1.,std::span(levels).first(slots));
             }
-            Spectrum column;
+            const auto scratch=std::make_unique<Spectrum>();
+            auto& column=*scratch;
             for (unsigned c=0;c<mixedWidth;++c) {
                 require(programFilters[c].synthesis(*decoder.plan,std::span(sum[c]).first(slots),
                                                      std::span(column).first(base),6));

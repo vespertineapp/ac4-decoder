@@ -318,9 +318,9 @@ struct Timeline::State {
         first+=w.skip;
         duration-=w.skip+w.drop;
     }
-    State(Bytes bytes,Decoder decoder,const Window& w,Bytes other):
+    State(Bytes bytes,Decoder&& decoder,const Window& w,Bytes other):
         file(bytes),partner(other),initial(std::move(decoder)),recover(w.recover) {build(w);}
-    State(const VAC4Reader& input,Decoder decoder,const Window& w):
+    State(const VAC4Reader& input,Decoder&& decoder,const Window& w):
         reader(input),initial(std::move(decoder)),recover(false) {
         const auto status=detail::validateReader(&input,w.readerMP4?VAC4_MP4:VAC4_STREAM);
         require(status==VAC4_OK,status==VAC4_LIMIT?Error::limit:Error::malformed);

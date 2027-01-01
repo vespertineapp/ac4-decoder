@@ -5,6 +5,7 @@
 #include "mix.hpp"
 #include <cmath>
 #include <algorithm>
+#include <memory>
 namespace ac4 {
 using detail::require;
 void ObjectProgram::configure(ObjectOptions opt) {
@@ -122,7 +123,7 @@ std::vector<float> ObjectProgram::mixPresentation(Bytes raw,Frame f) {
         children.assign(p.groups.size(),prototype);
         for (unsigned i=0;i<children.size();++i) children[i].group=p.groups[i];
         objects=count;
-        bankDelay=AlignedQmf(f.internalSamples).signalDelay()+961;
+        bankDelay=std::make_unique<AlignedQmf>(f.internalSamples)->signalDelay()+961;
     }
     require(objects==count && children.size()==p.groups.size());
     auto isAssociated=[&](unsigned i) {
@@ -179,7 +180,7 @@ std::vector<float> ObjectProgram::mixPresentation(Bytes raw,Frame f) {
         }
         column+=child.objectCount();
     }
-    if (width && gains.size()>AlignedQmf(f.internalSamples).controlFrames()) gains.pop_front();
+    if (width && gains.size()>std::make_unique<AlignedQmf>(f.internalSamples)->controlFrames()) gains.pop_front();
     convert(f,result);
     previous=std::move(f);
     return result;

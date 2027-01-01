@@ -83,7 +83,9 @@ edit starting at sample 437 matched the corresponding slice. These are
 comparisons between input paths of the same decoder.
 
 The recording comparisons below are the original project's baseline.
-They have not been repeated for these Stageweft changes.
+The exact output check was repeated with Stageweft on arm64 macOS: all 73
+selections matched, none were missing or concealed, and all 219 seek
+windows were exact. The pair comparisons have not been repeated.
 
 ## Exact output and coverage
 

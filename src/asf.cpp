@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <memory>
 
 namespace ac4 {
 using namespace detail;
@@ -175,7 +176,9 @@ void stereoInfo(Bits& b, Layout& layout, ReadSymbol symbol) {
 }
 
 void ungroup(const Layout& layout, Spectrum& lines) {
-    Spectrum ordered{};
+    // Hosts may decode on a thread with a small stack. Keep whole spectra on the heap.
+    const auto scratch=std::make_unique<Spectrum>();
+    auto& ordered=*scratch;
     unsigned dst=0, src=0;
     for (const auto& g:layout.groups) {
         const auto edges=g.edges;
@@ -500,7 +503,8 @@ Spectra MusicAsf::core(Bytes audio,unsigned mode,unsigned sequence,unsigned base
         auto& src=layout[right];
         auto& dst=layout[left];
         require(src.groups.size()==dst.groups.size());
-        Spectrum expanded{};
+        const auto scratch=std::make_unique<Spectrum>();
+        auto& expanded=*scratch;
         for (size_t j=0;j<src.groups.size();++j) {
             const auto& a=src.groups[j];
             const auto& z=dst.groups[j];

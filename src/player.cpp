@@ -120,7 +120,8 @@ VAC4Status openSource(const VAC4Reader* reader,const uint8_t* input,size_t bytes
         ((opt.flags&VAC4_DSI_STEREO) && (opt.presentation_index || opt.render_channels))) return VAC4_INVALID;
     bool loading=true;
     try {
-        auto decoder=selection(tables,opt,p);
+        // Each decoder holds its filter memories. Keep only a pointer on the caller's stack.
+        const std::unique_ptr<Timeline::Decoder> decoder(new Timeline::Decoder(selection(tables,opt,p)));
         loading=false;
         Window window{};
         window.dsiStereo=opt.flags&VAC4_DSI_STEREO;
@@ -129,8 +130,8 @@ VAC4Status openSource(const VAC4Reader* reader,const uint8_t* input,size_t bytes
         window.readerMP4=type==VAC4_MP4;
         window.seekPoints=p.seek_points;
         auto source=reader?
-            std::make_unique<Timeline>(*reader,std::move(decoder),window):
-            std::make_unique<Timeline>(std::vector<uint8_t>(input,input+bytes),std::move(decoder),window);
+            std::make_unique<Timeline>(*reader,std::move(*decoder),window):
+            std::make_unique<Timeline>(std::vector<uint8_t>(input,input+bytes),std::move(*decoder),window);
         return describe(std::move(source),opt,out);
     } catch (VAC4Status e) {return e;}
     catch (Error error) {
